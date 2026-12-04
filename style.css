@@ -434,3 +434,7 @@ button, select, input {
 .dotDamageField { max-width:170px; }
 .dotDamageField[hidden], .dotDamageLine[hidden] { display:none !important; }
 .dotDamageLine { color:#e9ccff; }
+
+.templateBlade, .templateTrap { touch-action: auto; min-height: 100px; }
+.templateDragHandle { touch-action: none; cursor: grab; user-select: none; }
+.templateModifierName { touch-action: auto; }

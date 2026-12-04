@@ -84,7 +84,7 @@ function saveCalculatorData() {
       percentMod: wizard.querySelector(".damagePercentInput").value,
       pierce: wizard.querySelector(".pierceInput").value,
       dotEnabled: wizard.querySelector(".dotEnabled").checked,
-      dotDamage: wizard.querySelector(".dotDamageInput").value,
+      dotDamage: wizard.querySelector("input.dotDamageInput").value,
       blades: [...wizard.querySelectorAll(".assignedBlade")].map(card => ({
         id: card.dataset.id, sourceId: card.dataset.sourceId,
         percent: card.querySelector(".modifierPercent").value,
@@ -92,10 +92,12 @@ function saveCalculatorData() {
       }))
     })),
     bladeTemplates: [...document.querySelectorAll("#bladeList .templateBlade")].map(card => ({
-      id: card.dataset.id, percent: card.querySelector(".modifierPercent").value
+      id: card.dataset.id, percent: card.querySelector(".modifierPercent").value,
+      name: card.querySelector(".templateModifierName").value
     })),
     trapTemplates: [...document.querySelectorAll("#trapList .templateTrap")].map(card => ({
-      id: card.dataset.id, percent: card.querySelector(".modifierPercent").value
+      id: card.dataset.id, percent: card.querySelector(".modifierPercent").value,
+      name: card.querySelector(".templateModifierName").value
     })),
     enemies: [...document.querySelectorAll(".enemyRow")].map(row => ({
       id: row.dataset.id,
@@ -379,6 +381,7 @@ function addWizard(data = {}) {
   dotLabel.append(dotCheckbox, document.createTextNode("DoT"));
 
   const dotInput = makeNumberInput("dotDamageInput", data.dotDamage ?? 0, "DoT Base Damage");
+  dotInput.classList.remove("dotDamageInput");
   dotInput.classList.add("dotDamageField");
   dotInput.hidden = !dotCheckbox.checked;
   dotCheckbox.addEventListener("change", () => {
@@ -458,13 +461,21 @@ function newTrap(data = {}) {
 function createTemplate(type, data = {}) {
   const card = document.createElement("div");
   card.className = `modifierCard template${type === "blade" ? "Blade" : "Trap"}`;
-  card.draggable = true;
+  card.draggable = false;
   card.dataset.id = data.id || createId(type);
   card.dataset.type = type;
 
   const title = document.createElement("span");
-  title.className = "modifierCaption";
-  title.textContent = type === "blade" ? "Blade template" : "Trap template";
+  title.className = "modifierCaption templateDragHandle";
+  title.draggable = true;
+  title.textContent = type === "blade" ? "⠿ Blade template" : "⠿ Trap template";
+  const name = document.createElement("input");
+  name.type = "text";
+  name.className = "assignedModifierName templateModifierName";
+  name.placeholder = type === "blade" ? "Blade name" : "Trap name";
+  name.setAttribute("aria-label", name.placeholder);
+  name.maxLength = 60;
+  name.value = data.name ?? "";
 
   const percent = document.createElement("input");
   percent.type = "number";
@@ -487,13 +498,7 @@ function createTemplate(type, data = {}) {
   sign.textContent = "%";
   percentField.append(percent, sign);
 
-  if (card.classList.contains("assignedBlade") || card.classList.contains("assignedTrap")) {
-    const choices = document.createElement("div");
-    choices.className = "assignedSelections";
-    card.append(handle, title, percentField, choices, remove);
-  } else {
-    card.append(title, percentField, caption, remove);
-  }
+  card.append(title, name, percentField, remove);
   return card;
 }
 
@@ -608,7 +613,7 @@ function addEnemy(data = {}) {
   const resistanceList = document.createElement("div");
   resistanceList.className = "resistanceList";
   addResistanceButton.addEventListener("click", () => {
-    addResistanceEntry(resistanceList, { schools: [], percent: 0 });
+    addResistanceEntry(resistanceList, { schools: ["All Schools"], percent: 0 });
     if (calculationHasRun) refreshMatchupOutputs();
     saveCalculatorData();
   });
@@ -680,7 +685,7 @@ document.addEventListener("click", handleDeleteClick);
 function handleDragStart(event) {
   const handle = event.target.closest(".reorderHandle");
   const assigned = handle?.closest(".assignedBlade, .assignedTrap");
-  const template = event.target.closest(".templateBlade, .templateTrap");
+  const template = event.target.closest(".templateDragHandle")?.closest(".templateBlade, .templateTrap");
   const card = assigned || template;
   if (!card) {
     event.preventDefault();
@@ -762,6 +767,7 @@ function handleDrop(event) {
   } else {
     const newCard = createAssignedModifier(type, {
       sourceId: dragged.dataset.id,
+      name: dragged.querySelector(".templateModifierName").value,
       percent: dragged.querySelector(".modifierPercent").value
     });
     if (target) zone.insertBefore(newCard, target.before ? target.card : target.card.nextSibling);
@@ -795,7 +801,7 @@ function getWizardData(element) {
     percentMod: numeric(element.querySelector(".damagePercentInput").value),
     pierce: numeric(element.querySelector(".pierceInput").value),
     dotEnabled: element.querySelector(".dotEnabled").checked,
-    dotDamage: numeric(element.querySelector(".dotDamageInput").value),
+    dotDamage: numeric(element.querySelector("input.dotDamageInput").value),
     blades: [...element.querySelectorAll(".assignedBlade")].map(card => ({
       id: card.dataset.id,
       percent: numeric(card.querySelector(".modifierPercent").value),
@@ -1113,7 +1119,7 @@ let mobileDrag = null;
 function handleMobilePointerDown(event) {
   if (event.pointerType === "mouse" || event.button !== 0) return;
   const handle = event.target.closest(".reorderHandle");
-  const template = event.target.closest(".templateBlade, .templateTrap");
+  const template = event.target.closest(".templateDragHandle")?.closest(".templateBlade, .templateTrap");
   const card = handle?.closest(".assignedBlade, .assignedTrap") || template;
   if (!card) return;
   mobileDrag = {
@@ -1183,6 +1189,7 @@ function handleMobilePointerUp(event) {
       card.classList.contains("assignedTrap");
     const placed = assigned ? card : createAssignedModifier(card.dataset.type, {
       sourceId: card.dataset.id,
+      name: card.querySelector(".templateModifierName").value,
       percent: card.querySelector(".modifierPercent").value
     });
 
