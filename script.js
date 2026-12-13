@@ -960,7 +960,7 @@ function renderAllMatchups(shouldOptimize) {
 
     let selectedIds;
     if (shouldOptimize) {
-      selectedIds = chooseMinimumModifiers(wizard, enemy, modifiers).selectedIds;
+      selectedIds = chooseMinimumModifiers(wizard, enemy).selectedIds;
     } else {
       selectedIds = new Set(modifiers.filter(item => previous[item.id] === true).map(item => item.id));
     }
@@ -1027,16 +1027,16 @@ function createSelectionCheckbox(modifier, selectedIds, wizardIndex, kind) {
   return label;
 }
 
-function chooseMinimumModifiers(wizard, enemy, modifiers) {
+function chooseMinimumModifiers(wizard, enemy) {
   const target = enemy.health;
   const selectedIds = new Set();
   let damage = combinedDamageForMatchup(wizard, enemy, selectedIds);
 
   if (damage >= target) return { selectedIds, damage, wins: true };
 
-  // Traps first, then blades, preserving their assigned positions.
+  // Strict visual order: traps left to right, then blades left to right.
+  // Never sort or skip a modifier based on its percentage.
   for (const modifier of [...enemy.traps, ...wizard.blades]) {
-    if (modifier.percent <= 0) continue;
     selectedIds.add(modifier.id);
     damage = combinedDamageForMatchup(wizard, enemy, selectedIds);
     if (damage >= target) break;
