@@ -468,6 +468,7 @@ function createTemplate(type, data = {}) {
   const title = document.createElement("span");
   title.className = "modifierCaption templateDragHandle";
   title.draggable = true;
+  title.title = "Drag to reorder templates or copy to assigned modifiers";
   title.textContent = type === "blade" ? "⠿ Blade template" : "⠿ Trap template";
   const name = document.createElement("input");
   name.type = "text";
@@ -694,7 +695,7 @@ function handleDragStart(event) {
 
   card.classList.add("dragging");
   event.dataTransfer.setData("text/plain", card.dataset.type);
-  event.dataTransfer.effectAllowed = assigned ? "move" : "copy";
+  event.dataTransfer.effectAllowed = assigned ? "move" : "copyMove";
 }
 
 function handleDragEnd(event) {
@@ -706,38 +707,48 @@ function handleDragEnd(event) {
 }
 
 function getReorderTarget(event, zone) {
-  const card = event.target.closest(".assignedBlade, .assignedTrap");
+  const card = event.target.closest(".assignedBlade, .assignedTrap, .templateBlade, .templateTrap");
   if (!card || card.parentElement !== zone || card.classList.contains("dragging")) return null;
   const midpoint = card.getBoundingClientRect().left + card.getBoundingClientRect().width / 2;
   return { card, before: event.clientX < midpoint };
 }
 
+function isTemplateList(zone) {
+  return zone.classList.contains("templateList");
+}
+
+function canDropModifier(card, zone) {
+  if (!card || !zone) return false;
+  if (isTemplateList(zone)) return card.parentElement === zone;
+  const assigned = card.matches(".assignedBlade, .assignedTrap");
+  const correctType = card.dataset.type === "blade"
+    ? zone.classList.contains("bladeDropZone")
+    : zone.classList.contains("enemyTrapDropZone");
+  return correctType && (!assigned || card.parentElement === zone);
+}
+
 function handleDragOver(event) {
-  const zone = event.target.closest(".bladeDropZone, .enemyTrapDropZone");
+  const zone = event.target.closest(".bladeDropZone, .enemyTrapDropZone, .templateList");
   if (!zone) return;
   const dragged = document.querySelector(".modifierCard.dragging");
   if (!dragged) return;
-  const type = dragged.dataset.type;
-  if ((type === "blade" && !zone.classList.contains("bladeDropZone")) ||
-      (type === "trap" && !zone.classList.contains("enemyTrapDropZone"))) return;
-
-  // Reordering is confined to the card's original wizard/enemy.
-  const isAssigned = dragged.classList.contains("assignedBlade") || dragged.classList.contains("assignedTrap");
-  if (isAssigned && dragged.parentElement !== zone) return;
+  if (!canDropModifier(dragged, zone)) return;
+  const isAssigned = dragged.matches(".assignedBlade, .assignedTrap");
+  const isMove = isAssigned || isTemplateList(zone);
 
   event.preventDefault();
   zone.classList.add("dragOver");
-  event.dataTransfer.dropEffect = isAssigned ? "move" : "copy";
+  event.dataTransfer.dropEffect = isMove ? "move" : "copy";
   document.querySelectorAll(".reorderBefore, .reorderAfter").forEach(card =>
     card.classList.remove("reorderBefore", "reorderAfter"));
-  if (isAssigned) {
+  if (isMove) {
     const target = getReorderTarget(event, zone);
     if (target) target.card.classList.add(target.before ? "reorderBefore" : "reorderAfter");
   }
 }
 
 function handleDragLeave(event) {
-  const zone = event.target.closest(".bladeDropZone, .enemyTrapDropZone");
+  const zone = event.target.closest(".bladeDropZone, .enemyTrapDropZone, .templateList");
   if (zone && !zone.contains(event.relatedTarget)) {
     zone.classList.remove("dragOver");
     zone.querySelectorAll(".reorderBefore, .reorderAfter").forEach(card =>
@@ -746,19 +757,19 @@ function handleDragLeave(event) {
 }
 
 function handleDrop(event) {
-  const zone = event.target.closest(".bladeDropZone, .enemyTrapDropZone");
+  const zone = event.target.closest(".bladeDropZone, .enemyTrapDropZone, .templateList");
   if (!zone) return;
   const dragged = document.querySelector(".modifierCard.dragging");
   if (!dragged) return;
+  if (!canDropModifier(dragged, zone)) return;
   const type = dragged.dataset.type;
-  if ((type === "blade" && !zone.classList.contains("bladeDropZone")) ||
-      (type === "trap" && !zone.classList.contains("enemyTrapDropZone"))) return;
-  const isAssigned = dragged.classList.contains("assignedBlade") || dragged.classList.contains("assignedTrap");
-  if (isAssigned && dragged.parentElement !== zone) return;
+  const isAssigned = dragged.matches(".assignedBlade, .assignedTrap");
+  const templateMove = isTemplateList(zone);
 
   event.preventDefault();
   const target = getReorderTarget(event, zone);
-  if (isAssigned) {
+  if (event.target.closest(".modifierCard") === dragged) { handleDragEnd(event); return; }
+  if (isAssigned || templateMove) {
     if (target) {
       zone.insertBefore(dragged, target.before ? target.card : target.card.nextSibling);
     } else {
@@ -775,6 +786,7 @@ function handleDrop(event) {
   }
 
   handleDragEnd(event);
+  if (templateMove) { saveCalculatorData(); return; }
   updateDropHint(zone);
   // The priority calculation depends on DOM order, so update it immediately.
   if (calculationHasRun) calculateDamage(true);
@@ -1151,14 +1163,8 @@ function handleMobilePointerMove(event) {
   if (event.cancelable) event.preventDefault();
 
   const under = document.elementFromPoint(event.clientX, event.clientY);
-  const zone = under?.closest(".bladeDropZone, .enemyTrapDropZone");
-  const type = drag.card.dataset.type;
-  const isAssigned = drag.card.classList.contains("assignedBlade") ||
-    drag.card.classList.contains("assignedTrap");
-  const valid = zone &&
-    ((type === "blade" && zone.classList.contains("bladeDropZone")) ||
-     (type === "trap" && zone.classList.contains("enemyTrapDropZone"))) &&
-    (!isAssigned || drag.card.parentElement === zone);
+  const zone = under?.closest(".bladeDropZone, .enemyTrapDropZone, .templateList");
+  const valid = canDropModifier(drag.card, zone);
 
   document.querySelectorAll(".dragOver").forEach(el => el.classList.remove("dragOver"));
   document.querySelectorAll(".reorderBefore, .reorderAfter").forEach(el =>
@@ -1169,7 +1175,8 @@ function handleMobilePointerMove(event) {
   if (!valid) return;
   zone.classList.add("dragOver");
 
-  const other = under?.closest(".assignedBlade, .assignedTrap");
+  const other = under?.closest(".assignedBlade, .assignedTrap, .templateBlade, .templateTrap");
+  if (other === drag.card) { drag.zone = null; return; }
   if (other && other.parentElement === zone && other !== drag.card) {
     const rect = other.getBoundingClientRect();
     const before = event.clientX < rect.left + rect.width / 2;
@@ -1187,7 +1194,8 @@ function handleMobilePointerUp(event) {
     const card = drag.card;
     const assigned = card.classList.contains("assignedBlade") ||
       card.classList.contains("assignedTrap");
-    const placed = assigned ? card : createAssignedModifier(card.dataset.type, {
+    const templateMove = isTemplateList(zone);
+    const placed = (assigned || templateMove) ? card : createAssignedModifier(card.dataset.type, {
       sourceId: card.dataset.id,
       name: card.querySelector(".templateModifierName").value,
       percent: card.querySelector(".modifierPercent").value
@@ -1198,9 +1206,11 @@ function handleMobilePointerUp(event) {
     } else {
       zone.appendChild(placed);
     }
-    updateDropHint(zone);
-    if (calculationHasRun) calculateDamage(true);
-    else synchronizeAssignedCheckboxes();
+    if (!templateMove) {
+      updateDropHint(zone);
+      if (calculationHasRun) calculateDamage(true);
+      else synchronizeAssignedCheckboxes();
+    }
     saveCalculatorData();
   }
   cancelMobilePointerDrag();
