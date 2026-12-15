@@ -513,3 +513,14 @@ body.calculatorHelpOpen { overflow:hidden; }
 .liveGuideLines { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 .liveGuideBottom { position:absolute; left:50%; transform:translateX(-50%); width:calc(100% - 32px); max-width:1450px; background:#000; border:1px solid white; padding:16px; border-radius:6px; }
 .liveGuideNotes p { padding:8px; border:1px solid white; margin:8px 0; }
+
+/* Bulk lock control fits within the existing assigned modifier card. */
+.modifierPercentField .lockAllModifiers {
+  width: 13px; height: 13px; flex: 0 0 13px;
+  background: #c90016; color: white; border: 0; border-radius: 2px;
+  padding: 0; min-height: 0; line-height: 13px; font-size: 13px;
+  font-weight: bold; margin: 0 2px 0 0;
+}
+.modifierPercentField .lockAllModifiers:hover { background: #a80012;
+
+}

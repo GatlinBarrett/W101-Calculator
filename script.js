@@ -155,6 +155,22 @@ function refreshMatchupOutputs() {
   synchronizeAssignedCheckboxes();
 }
 
+function lockAllAssignedModifiers(control) {
+    const modifier = control.closest(".modifierCard");
+    const state = "locked";
+    modifier.querySelectorAll(".assignedCheck").forEach(checkbox => {
+      const key = checkbox.dataset.matchupKey;
+      if (!savedMatchupSelections[key]) savedMatchupSelections[key] = {};
+      savedMatchupSelections[key][checkbox.dataset.modifierId] = state;
+      paintAssignedCheckbox(checkbox, state);
+      const result = [...document.querySelectorAll(".matchupCard")]
+        .find(item => item.dataset.matchupKey === key);
+      if (result) updateMatchupCard(result);
+    });
+    updateLockAllControl(modifier);
+    saveCalculatorData();
+}
+
 function handleGlobalChange(event) {
   if (event.target.matches(".wizardInclude, .enemyInclude")) {
     if (calculationHasRun) renderAllMatchups(false);
@@ -176,6 +192,7 @@ function handleGlobalChange(event) {
     const next = previous === true ? "locked" : previous === "locked" ? false : true;
     savedMatchupSelections[key][id] = next;
     paintAssignedCheckbox(checkbox, next);
+    updateLockAllControl(checkbox.closest(".modifierCard"));
 
     const card = [...document.querySelectorAll(".matchupCard")]
       .find(item => item.dataset.matchupKey === key);
@@ -567,6 +584,16 @@ function createAssignedModifier(type, data = {}) {
   percentField.className = "modifierPercentField";
   const sign = document.createElement("span");
   sign.textContent = "%";
+  {
+    const lockAll = document.createElement("button");
+    lockAll.type = "button";
+    lockAll.textContent = "−";
+    lockAll.addEventListener("click", () => lockAllAssignedModifiers(lockAll));
+    lockAll.className = "lockAllModifiers";
+    lockAll.title = "Disable all matchup checkboxes on this card";
+    lockAll.setAttribute("aria-label", lockAll.title);
+    percentField.appendChild(lockAll);
+  }
   percentField.append(percent, sign);
 
   const choices = document.createElement("div");
@@ -976,6 +1003,16 @@ function synchronizeAssignedCheckboxes() {
       });
     });
   });
+  document.querySelectorAll(".assignedBlade, .assignedTrap, .assignedPierce").forEach(updateLockAllControl);
+}
+
+function updateLockAllControl(card) {
+  const control = card?.querySelector(".lockAllModifiers");
+  if (!control) return;
+  const checks = [...card.querySelectorAll(".assignedCheck")];
+  const locked = checks.filter(check => check.classList.contains("modifierLocked")).length;
+  control.disabled = checks.length === 0;
+  control.setAttribute("aria-pressed", String(checks.length > 0 && locked === checks.length));
 }
 
 function makeAssignedCheckbox(modifierId, wizard, enemy, text) {
