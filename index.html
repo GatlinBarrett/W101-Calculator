@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Wizard101 Calculator</title>
+  <title>W101 Damage Calculator</title>
   <link rel="stylesheet" href="style.css">
   <script src="script.js" defer></script>
 </head>
 <body>
   <header>
-    <h1 class="title">Wizard101 Calculator</h1>
-    <p class="subtitle">Build wizards, enemies, blades, and traps, then find the smallest winning modifier combination!</p>
+    <h1 class="title">Welcome to the Spiral!</h1>
+    <p class="subtitle">Build wizards, enemies, blades, and traps, then find the smallest winning modifier combination.</p>
   </header>
   <main class="calculatorContainer">
     <section class="section">
@@ -48,26 +48,5 @@
       <div id="results" class="results"></div>
     </section>
   </main>
-  <button id="calculatorHelpToggle" type="button" aria-label="Open calculator help" aria-expanded="false" aria-controls="calculatorHelp">?</button>
-  <section id="calculatorHelp" role="dialog" aria-modal="true" aria-label="Calculator guide" hidden>
-    <svg class="liveGuideLines" aria-hidden="true"></svg>
-    <div class="liveGuideBottom">
-      <h2>How the calculator works</h2>
-      <p>White outlines identify the actual controls above. Scroll through the page to follow their connections. The first expanded wizard and enemy are annotated as examples.</p>
-      <div class="liveGuideNotes">
-        <p id="guide-templates">Templates: drag blades into Blades or Pierce, and traps into Traps. Drag cards to reorder them.</p>
-        <p id="guide-calculate">Calculate: selects available traps, blades, then pierce from left to right until damage reaches health. Checkboxes cycle available → enabled → locked out. Locked modifiers are skipped.</p>
-        <p id="guide-dot">DoT: enter total damage over time. Enchant is split equally with an initial hit, or applied entirely to DoT if there is no initial hit. No traps apply to DoT.</p>
-      </div>
-        <div class="guideEquation"><h3>Damage equation</h3><div class="guideFormula">
-          <div id="guide-base"><small>Base</small>(Spell × Pips + Enchant*)</div><b>×</b>
-          <div id="guide-damage"><small>Damage stat</small>(1 + Damage% / 100)</div><b>×</b>
-          <div id="guide-blades"><small>Blades</small>∏ (1 + Blade% / 100)</div><b>×</b>
-          <div id="guide-resist"><small>Resistance &amp; pierce</small>max(0, 1 − (Resist% − Effective Pierce%) / 100)</div><b>×</b>
-          <div id="guide-traps"><small>Traps</small>∏ (1 + Trap% / 100)</div>
-        </div><p>Effective Pierce = Base Pierce + sum of enabled Pierce modifiers.</p><p>*For DoT, use the appropriate enchant share. DoT = (DoT Base + DoT Enchant) × Damage stat × Blades × Resistance &amp; pierce.</p><div id="guide-total">Total damage = Initial damage + DoT damage ≥ Enemy health to win</div></div>
-      <p>Press ? again or Escape to close. Expand minimized cards before opening help to see their annotations.</p>
-    </div>
-  </section>
 </body>
 </html>
