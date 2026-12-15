@@ -438,3 +438,77 @@ button, select, input {
 .templateBlade, .templateTrap { touch-action: auto; min-height: 100px; }
 .templateDragHandle { touch-action: none; cursor: grab; user-select: none; }
 .templateModifierName { touch-action: auto; }
+
+/* Locked blades and traps use a red indeterminate checkbox. */
+.assignedCheck.modifierLocked { accent-color: #e34b4b !important; outline: 1px solid #e34b4b; outline-offset: 1px; }
+
+/* Pierce starts one blade card wide and grows only as cards are added. */
+.wizardModifierLayout { display:flex; align-items:flex-start; gap:2.5px; }
+.wizardBladePanel { flex:1 1 0; min-width:0; }
+.wizardPiercePanel { flex:0 0 auto; width:max-content; min-width:149px; max-width:calc((100% - 2.5px) / 3); }
+.pierceDropZone { display:flex; flex-wrap:wrap; align-items:flex-start; align-content:flex-start; gap:6px; width:max-content; min-width:149px; max-width:100%; min-height:112px; padding:7px; box-sizing:border-box; border:1px dashed #9b7ca5; border-radius:7px; }
+.wizardPiercePanel > h3, .wizardPiercePanel > .effectivePierce { contain:inline-size; }
+.pierceDropZone .dropHint { contain:inline-size; }
+.wizardPiercePanel .pierceDropZone { min-width:0; width:100%; }
+.assignedPierce { width:133px; max-width:100%; min-width:0; min-height:92px; flex:0 0 auto; }
+.pierceDropZone.dragOver { background:#593663; border-color:#e7b5ff; }
+.effectivePierce { display:block; font-size:12px; margin-top:5px; overflow-wrap:anywhere; }
+@media(max-width:600px) { .wizardModifierLayout { flex-wrap:wrap; } .wizardBladePanel { flex-basis:100%; } .wizardPiercePanel { max-width:100%; } }
+
+/* Whole-card widths: 133px cards, 6px gaps, 7px padding and 1px borders. */
+.wizardModifierLayout { container-type: inline-size; --card-step:139px; --zone-extra:11px; }
+.wizardBladePanel .bladeDropZone, .wizardPiercePanel .pierceDropZone {
+  padding:7px; gap:6px; min-height:112px; justify-content:flex-start;
+}
+.wizardModifierLayout .assignedBlade, .wizardModifierLayout .assignedPierce {
+  width:133px; flex:0 0 133px; max-width:100%; gap:5px;
+}
+.wizardModifierLayout h3 { line-height:1.45; }
+.wizardPiercePanel { min-width:149px; }
+@supports (width: round(down, 100px, 10px)) {
+  @media (min-width:601px) {
+    .wizardPiercePanel { max-width:max(149px, calc(round(down, (100cqw - 30px) / 3, 139px) + 11px)); }
+    .wizardBladePanel .bladeDropZone { width:calc(round(down, 100% - 11px, 139px) + 11px); max-width:100%; }
+  }
+  @media (max-width:600px) {
+    .wizardBladePanel .bladeDropZone { width:calc(round(down, 100% - 11px, 139px) + 11px); max-width:100%; }
+    .wizardPiercePanel { max-width:max(149px, calc(round(down, 100cqw - 11px, 139px) + 11px)); }
+  }
+}
+
+
+/* Independent full-screen calculator guide. */
+#calculatorHelpToggle { position:fixed; top:12px; right:12px; z-index:2147483647; width:38px; height:38px; padding:0; border-radius:50%; font-size:24px; font-weight:bold; line-height:1; }
+#calculatorHelpToggle[aria-expanded="true"] { background:#000; border-color:#fff; color:#fff; }
+#calculatorHelp[hidden] { display:none !important; }
+#calculatorHelp { position:fixed; inset:0; z-index:2147483646; overflow:auto; background:rgba(0,0,0,0.4); color:#fff; padding:48px 24px 24px; }
+body.calculatorHelpOpen { overflow:hidden; }
+.guideContent { max-width:1400px; margin:auto; }
+.guideContent > h2 { font-size:clamp(24px,3vw,38px); }
+.guideIntro,.guideFoot { margin:8px 0 20px; }
+.guideMap { position:relative; isolation:isolate; }
+.guideLines { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:-1; overflow:visible; }
+.guideGroup { margin-bottom:16px; }
+.guideGroup h3 { background:#000; width:fit-content; }
+.guideFields { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:12px; }
+.guideThree { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.guideTwo { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.guideFields > div,.guideFormula > div,#guide-total { background:#000; border:1px solid #fff; border-radius:5px; padding:10px; overflow-wrap:anywhere; }
+.guideFields strong,.guideFields span,.guideFormula small { display:block; }
+.guideFields span,.guideFormula small { font-size:13px; margin-top:4px; }
+.guideNotes { margin:24px 0 34px; padding:10px 14px; background:#000; border:1px solid #fff; font-size:14px; }
+.guideNotes p { margin:6px 0; }
+.guideEquation { background:#000; border-top:1px solid #fff; padding-top:12px; }
+.guideFormula { display:flex; align-items:stretch; gap:6px; }
+.guideFormula > div { flex:1; text-align:center; font-size:14px; }
+.guideFormula > b { align-self:center; }
+.guideFormula small { margin:0 0 6px; font-weight:bold; }
+.guideEquation p { font-size:13px; }
+#guide-total { text-align:center; font-weight:bold; }
+@media(max-width:760px) { #calculatorHelp { padding:56px 12px 20px; } .guideFields { grid-template-columns:repeat(2,minmax(0,1fr)); } .guideFormula { flex-direction:column; } .guideLines { opacity:.45; } }
+
+/* Live annotations scroll with the real page; no changes to calculator geometry. */
+#calculatorHelp { position:absolute; inset:0 0 auto; padding:0; overflow:hidden; min-height:100vh; background:rgba(0,0,0,.4); }
+.liveGuideLines { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+.liveGuideBottom { position:absolute; left:50%; transform:translateX(-50%); width:calc(100% - 32px); max-width:1450px; background:#000; border:1px solid white; padding:16px; border-radius:6px; }
+.liveGuideNotes p { padding:8px; border:1px solid white; margin:8px 0; }

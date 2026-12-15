@@ -70,6 +70,7 @@ function formatPercent(value) {
 }
 
 function saveCalculatorData() {
+  document.querySelectorAll(".newWizard").forEach(updateEffectivePierce);
   if (initializing) return;
   const data = {
     wizards: [...document.querySelectorAll(".newWizard")].map(wizard => ({
@@ -85,6 +86,11 @@ function saveCalculatorData() {
       pierce: wizard.querySelector(".pierceInput").value,
       dotEnabled: wizard.querySelector(".dotEnabled").checked,
       dotDamage: wizard.querySelector("input.dotDamageInput").value,
+      pierceModifiers: [...wizard.querySelectorAll(".assignedPierce")].map(card => ({
+        id: card.dataset.id, sourceId: card.dataset.sourceId,
+        percent: card.querySelector(".modifierPercent").value,
+        name: card.querySelector(".assignedModifierName").value
+      })),
       blades: [...wizard.querySelectorAll(".assignedBlade")].map(card => ({
         id: card.dataset.id, sourceId: card.dataset.sourceId,
         percent: card.querySelector(".modifierPercent").value,
@@ -165,7 +171,11 @@ function handleGlobalChange(event) {
     const checkbox = event.target;
     const key = checkbox.dataset.matchupKey;
     if (!savedMatchupSelections[key]) savedMatchupSelections[key] = {};
-    savedMatchupSelections[key][checkbox.dataset.modifierId] = checkbox.checked;
+    const id = checkbox.dataset.modifierId;
+    const previous = savedMatchupSelections[key][id];
+    const next = previous === true ? "locked" : previous === "locked" ? false : true;
+    savedMatchupSelections[key][id] = next;
+    paintAssignedCheckbox(checkbox, next);
 
     const card = [...document.querySelectorAll(".matchupCard")]
       .find(item => item.dataset.matchupKey === key);
@@ -403,7 +413,28 @@ function addWizard(data = {}) {
   hint.textContent = "Drop blade templates here";
   zone.appendChild(hint);
 
-  body.append(inputs, dotControls, heading, zone);
+  const layout = document.createElement("div");
+  layout.className = "wizardModifierLayout";
+  const bladePanel = document.createElement("div");
+  bladePanel.className = "wizardBladePanel";
+  bladePanel.append(heading, zone);
+  const piercePanel = document.createElement("div");
+  piercePanel.className = "wizardPiercePanel";
+  const pierceHeading = document.createElement("h3");
+  pierceHeading.textContent = "Assigned Pierce";
+  const pierceZone = document.createElement("div");
+  pierceZone.className = "pierceDropZone";
+  const pierceHint = document.createElement("span");
+  pierceHint.className = "dropLabel dropHint";
+  pierceHint.textContent = "Drop blade template";
+  pierceZone.append(pierceHint);
+  (data.pierceModifiers || []).forEach(item => pierceZone.append(createAssignedModifier("pierce", item)));
+  updateDropHint(pierceZone);
+  const effective = document.createElement("span");
+  effective.className = "effectivePierce";
+  piercePanel.append(pierceHeading, pierceZone, effective);
+  layout.append(bladePanel, piercePanel);
+  body.append(inputs, dotControls, layout);
   wizard.append(top, body);
   document.getElementById("wizardList").appendChild(wizard);
 
@@ -411,6 +442,7 @@ function addWizard(data = {}) {
     zone.appendChild(createAssignedModifier("blade", blade));
   });
   updateDropHint(zone);
+  updateEffectivePierce(wizard);
 
   minimizeButton.addEventListener("click", () => {
     setWizardMinimized(wizard, !wizard.classList.contains("wizardCollapsed"));
@@ -473,7 +505,7 @@ function createTemplate(type, data = {}) {
   const name = document.createElement("input");
   name.type = "text";
   name.className = "assignedModifierName templateModifierName";
-  name.placeholder = type === "blade" ? "Blade name" : "Trap name";
+  name.placeholder = type === "pierce" ? "Pierce name" : type === "blade" ? "Blade name" : "Trap name";
   name.setAttribute("aria-label", name.placeholder);
   name.maxLength = 60;
   name.value = data.name ?? "";
@@ -505,7 +537,7 @@ function createTemplate(type, data = {}) {
 
 function createAssignedModifier(type, data = {}) {
   const card = document.createElement("div");
-  card.className = `modifierCard assigned${type === "blade" ? "Blade" : "Trap"}`;
+  card.className = `modifierCard assigned${type === "pierce" ? "Pierce" : type === "blade" ? "Blade" : "Trap"}`;
   card.dataset.id = data.id || createId(`assigned-${type}`);
   card.dataset.sourceId = data.sourceId || "";
   card.dataset.type = type;
@@ -519,8 +551,8 @@ function createAssignedModifier(type, data = {}) {
   const name = document.createElement("input");
   name.type = "text";
   name.className = "assignedModifierName";
-  name.placeholder = type === "blade" ? "Blade name" : "Trap name";
-  name.setAttribute("aria-label", type === "blade" ? "Assigned blade name" : "Assigned trap name");
+  name.placeholder = type === "pierce" ? "Pierce name" : type === "blade" ? "Blade name" : "Trap name";
+  name.setAttribute("aria-label", type === "pierce" ? "Assigned pierce name" : type === "blade" ? "Assigned blade name" : "Assigned trap name");
   name.maxLength = 60;
   name.value = data.name ?? "";
 
@@ -545,7 +577,9 @@ function createAssignedModifier(type, data = {}) {
   remove.className = "deleteButton";
   remove.textContent = "Remove";
 
-  card.append(handle, name, percentField, choices, remove);
+  card.append(handle, name, percentField);
+  card.append(choices);
+  card.append(remove);
   return card;
 }
 
@@ -685,7 +719,7 @@ document.addEventListener("click", handleDeleteClick);
 
 function handleDragStart(event) {
   const handle = event.target.closest(".reorderHandle");
-  const assigned = handle?.closest(".assignedBlade, .assignedTrap");
+  const assigned = handle?.closest(".assignedBlade, .assignedTrap, .assignedPierce");
   const template = event.target.closest(".templateDragHandle")?.closest(".templateBlade, .templateTrap");
   const card = assigned || template;
   if (!card) {
@@ -707,7 +741,7 @@ function handleDragEnd(event) {
 }
 
 function getReorderTarget(event, zone) {
-  const card = event.target.closest(".assignedBlade, .assignedTrap, .templateBlade, .templateTrap");
+  const card = event.target.closest(".assignedBlade, .assignedTrap, .assignedPierce, .templateBlade, .templateTrap");
   if (!card || card.parentElement !== zone || card.classList.contains("dragging")) return null;
   const midpoint = card.getBoundingClientRect().left + card.getBoundingClientRect().width / 2;
   return { card, before: event.clientX < midpoint };
@@ -720,7 +754,11 @@ function isTemplateList(zone) {
 function canDropModifier(card, zone) {
   if (!card || !zone) return false;
   if (isTemplateList(zone)) return card.parentElement === zone;
-  const assigned = card.matches(".assignedBlade, .assignedTrap");
+  const assigned = card.matches(".assignedBlade, .assignedTrap, .assignedPierce");
+  if (zone.classList.contains("pierceDropZone")) {
+    return card.matches(".templateBlade") || (card.matches(".assignedPierce") && card.parentElement === zone);
+  }
+  if (card.dataset.type === "pierce") return false;
   const correctType = card.dataset.type === "blade"
     ? zone.classList.contains("bladeDropZone")
     : zone.classList.contains("enemyTrapDropZone");
@@ -728,12 +766,12 @@ function canDropModifier(card, zone) {
 }
 
 function handleDragOver(event) {
-  const zone = event.target.closest(".bladeDropZone, .enemyTrapDropZone, .templateList");
+  const zone = event.target.closest(".bladeDropZone, .enemyTrapDropZone, .pierceDropZone, .templateList");
   if (!zone) return;
   const dragged = document.querySelector(".modifierCard.dragging");
   if (!dragged) return;
   if (!canDropModifier(dragged, zone)) return;
-  const isAssigned = dragged.matches(".assignedBlade, .assignedTrap");
+  const isAssigned = dragged.matches(".assignedBlade, .assignedTrap, .assignedPierce");
   const isMove = isAssigned || isTemplateList(zone);
 
   event.preventDefault();
@@ -748,7 +786,7 @@ function handleDragOver(event) {
 }
 
 function handleDragLeave(event) {
-  const zone = event.target.closest(".bladeDropZone, .enemyTrapDropZone, .templateList");
+  const zone = event.target.closest(".bladeDropZone, .enemyTrapDropZone, .pierceDropZone, .templateList");
   if (zone && !zone.contains(event.relatedTarget)) {
     zone.classList.remove("dragOver");
     zone.querySelectorAll(".reorderBefore, .reorderAfter").forEach(card =>
@@ -757,13 +795,13 @@ function handleDragLeave(event) {
 }
 
 function handleDrop(event) {
-  const zone = event.target.closest(".bladeDropZone, .enemyTrapDropZone, .templateList");
+  const zone = event.target.closest(".bladeDropZone, .enemyTrapDropZone, .pierceDropZone, .templateList");
   if (!zone) return;
   const dragged = document.querySelector(".modifierCard.dragging");
   if (!dragged) return;
   if (!canDropModifier(dragged, zone)) return;
   const type = dragged.dataset.type;
-  const isAssigned = dragged.matches(".assignedBlade, .assignedTrap");
+  const isAssigned = dragged.matches(".assignedBlade, .assignedTrap, .assignedPierce");
   const templateMove = isTemplateList(zone);
 
   event.preventDefault();
@@ -776,7 +814,7 @@ function handleDrop(event) {
       zone.appendChild(dragged);
     }
   } else {
-    const newCard = createAssignedModifier(type, {
+    const newCard = createAssignedModifier(zone.classList.contains("pierceDropZone") ? "pierce" : type, {
       sourceId: dragged.dataset.id,
       name: dragged.querySelector(".templateModifierName").value,
       percent: dragged.querySelector(".modifierPercent").value
@@ -796,11 +834,25 @@ function handleDrop(event) {
 
 function updateDropHint(zone) {
   if (!zone) return;
-  const selector = zone.classList.contains("bladeDropZone") ? ".assignedBlade" : ".assignedTrap";
+  const selector = zone.classList.contains("pierceDropZone") ? ".assignedPierce" : zone.classList.contains("bladeDropZone") ? ".assignedBlade" : ".assignedTrap";
   const hint = zone.querySelector(".dropHint");
   if (hint) hint.style.display = zone.querySelectorAll(selector).length ? "none" : "block";
 }
 
+function effectivePierce(wizard, selectedIds) {
+  return wizard.pierce + (wizard.pierceModifiers || []).filter(item => selectedIds.has(item.id)).reduce((sum, item) => sum + item.percent, 0);
+}
+function updateEffectivePierce(element) {
+  const label = element?.querySelector(".effectivePierce");
+  if (!label) return;
+  const wizard = getWizardData(element);
+  const enemies = [...document.querySelectorAll(".enemyRow")].filter(el => el.querySelector(".enemyInclude").checked).map(getEnemyData);
+  label.textContent = enemies.length ? enemies.map((enemy, i) => {
+    const state = savedMatchupSelections[`${wizard.id}::${enemy.id}`] || {};
+    const ids = new Set(Object.keys(state).filter(id => state[id] === true));
+    return `E${i + 1}: ${formatNumber(effectivePierce(wizard, ids))}%`;
+  }).join(" · ") : `Base pierce: ${formatNumber(wizard.pierce)}%`;
+}
 function getWizardData(element) {
   const index = [...document.querySelectorAll(".newWizard")].indexOf(element);
   return {
@@ -812,6 +864,9 @@ function getWizardData(element) {
     enchant: numeric(element.querySelector(".enchantInput").value),
     percentMod: numeric(element.querySelector(".damagePercentInput").value),
     pierce: numeric(element.querySelector(".pierceInput").value),
+    pierceModifiers: [...element.querySelectorAll(".assignedPierce")].map(card => ({
+      id: card.dataset.id, percent: numeric(card.querySelector(".modifierPercent").value)
+    })),
     dotEnabled: element.querySelector(".dotEnabled").checked,
     dotDamage: numeric(element.querySelector("input.dotDamageInput").value),
     blades: [...element.querySelectorAll(".assignedBlade")].map(card => ({
@@ -877,6 +932,7 @@ function dotDamageForMatchup(wizard, enemy, selectedIds) {
 }
 
 function combinedDamageForMatchup(wizard, enemy, selectedIds) {
+  wizard = { ...wizard, pierce: effectivePierce(wizard, selectedIds) };
   const modifiers = [...wizard.blades, ...enemy.traps].filter(item => selectedIds.has(item.id));
   const direct = applyModifiers(damageBeforeModifiers(wizard, enemy), modifiers);
   return direct + dotDamageForMatchup(wizard, enemy, selectedIds);
@@ -897,7 +953,7 @@ function synchronizeAssignedCheckboxes() {
   // Each blade has one checkbox per enemy because a wizard may need
   // different blades for different enemy matchups.
   wizards.forEach(wizard => {
-    wizard.element.querySelectorAll(".assignedBlade").forEach(card => {
+    wizard.element.querySelectorAll(".assignedBlade, .assignedPierce").forEach(card => {
       const area = card.querySelector(".assignedSelections");
       area.replaceChildren();
       enemies.forEach(enemy => {
@@ -932,8 +988,8 @@ function makeAssignedCheckbox(modifierId, wizard, enemy, text) {
   checkbox.className = `assignedCheck wizardColor-${WIZARD_COLORS[wizard.index % 4]}`;
   checkbox.dataset.matchupKey = key;
   checkbox.dataset.modifierId = modifierId;
-  checkbox.checked = savedMatchupSelections[key]?.[modifierId] === true;
-  checkbox.title = text;
+  checkbox.dataset.caption = text;
+  paintAssignedCheckbox(checkbox, savedMatchupSelections[key]?.[modifierId]);
 
   const caption = document.createElement("span");
   caption.textContent = text;
@@ -941,9 +997,16 @@ function makeAssignedCheckbox(modifierId, wizard, enemy, text) {
   return label;
 }
 
+function paintAssignedCheckbox(checkbox, state) {
+  checkbox.checked = state === true;
+  checkbox.indeterminate = state === "locked";
+  checkbox.classList.toggle("modifierLocked", state === "locked");
+  checkbox.title = `${checkbox.dataset.caption || ""}${state === "locked" ? " — Locked out; click to unlock" : ""}`;
+}
+
 function calculateDamage(shouldOptimize = true) {
   calculationHasRun = true;
-  if (shouldOptimize) savedMatchupSelections = {};
+
   renderAllMatchups(shouldOptimize);
   saveCalculatorData();
 }
@@ -966,19 +1029,20 @@ function renderAllMatchups(shouldOptimize) {
     const key = `${wizard.id}::${enemy.id}`;
     const previous = savedMatchupSelections[key] || {};
     const modifiers = [
+      ...wizard.pierceModifiers,
       ...wizard.blades.map(item => ({ ...item, kind: "blade" })),
       ...enemy.traps.map(item => ({ ...item, kind: "trap" }))
     ];
 
     let selectedIds;
     if (shouldOptimize) {
-      selectedIds = chooseMinimumModifiers(wizard, enemy).selectedIds;
+      selectedIds = chooseMinimumModifiers(wizard, enemy, previous).selectedIds;
     } else {
       selectedIds = new Set(modifiers.filter(item => previous[item.id] === true).map(item => item.id));
     }
 
     savedMatchupSelections[key] = Object.fromEntries(
-      modifiers.map(item => [item.id, selectedIds.has(item.id)])
+      modifiers.map(item => [item.id, previous[item.id] === "locked" ? "locked" : selectedIds.has(item.id)])
     );
 
     const card = document.createElement("article");
@@ -1039,7 +1103,7 @@ function createSelectionCheckbox(modifier, selectedIds, wizardIndex, kind) {
   return label;
 }
 
-function chooseMinimumModifiers(wizard, enemy) {
+function chooseMinimumModifiers(wizard, enemy, previous = {}) {
   const target = enemy.health;
   const selectedIds = new Set();
   let damage = combinedDamageForMatchup(wizard, enemy, selectedIds);
@@ -1048,7 +1112,8 @@ function chooseMinimumModifiers(wizard, enemy) {
 
   // Strict visual order: traps left to right, then blades left to right.
   // Never sort or skip a modifier based on its percentage.
-  for (const modifier of [...enemy.traps, ...wizard.blades]) {
+  for (const modifier of [...enemy.traps, ...wizard.blades, ...(wizard.pierceModifiers || [])]) {
+    if (previous[modifier.id] === "locked") continue;
     selectedIds.add(modifier.id);
     damage = combinedDamageForMatchup(wizard, enemy, selectedIds);
     if (damage >= target) break;
@@ -1058,7 +1123,7 @@ function chooseMinimumModifiers(wizard, enemy) {
 }
 
 function updateMatchupCard(card) {
-  const wizard = [...document.querySelectorAll(".newWizard")].map(getWizardData)
+  let wizard = [...document.querySelectorAll(".newWizard")].map(getWizardData)
     .find(item => item.id === card.dataset.wizardId);
   const enemy = [...document.querySelectorAll(".enemyRow")].map(getEnemyData)
     .find(item => item.id === card.dataset.enemyId);
@@ -1068,6 +1133,7 @@ function updateMatchupCard(card) {
   const selectedIds = new Set(
     Object.keys(state).filter(modifierId => state[modifierId] === true)
   );
+  wizard = { ...wizard, pierce: effectivePierce(wizard, selectedIds) };
   const base = damageBeforeModifiers(wizard, enemy);
   const bladeOnly = applyModifiers(base, wizard.blades.filter(item => selectedIds.has(item.id)));
   const noResistBladeDamage = applyModifiers(baseDamage(wizard) * (1 + wizard.pierce / 100),
@@ -1132,7 +1198,7 @@ function handleMobilePointerDown(event) {
   if (event.pointerType === "mouse" || event.button !== 0) return;
   const handle = event.target.closest(".reorderHandle");
   const template = event.target.closest(".templateDragHandle")?.closest(".templateBlade, .templateTrap");
-  const card = handle?.closest(".assignedBlade, .assignedTrap") || template;
+  const card = handle?.closest(".assignedBlade, .assignedTrap, .assignedPierce") || template;
   if (!card) return;
   mobileDrag = {
     pointerId: event.pointerId,
@@ -1163,7 +1229,7 @@ function handleMobilePointerMove(event) {
   if (event.cancelable) event.preventDefault();
 
   const under = document.elementFromPoint(event.clientX, event.clientY);
-  const zone = under?.closest(".bladeDropZone, .enemyTrapDropZone, .templateList");
+  const zone = under?.closest(".bladeDropZone, .enemyTrapDropZone, .pierceDropZone, .templateList");
   const valid = canDropModifier(drag.card, zone);
 
   document.querySelectorAll(".dragOver").forEach(el => el.classList.remove("dragOver"));
@@ -1175,7 +1241,7 @@ function handleMobilePointerMove(event) {
   if (!valid) return;
   zone.classList.add("dragOver");
 
-  const other = under?.closest(".assignedBlade, .assignedTrap, .templateBlade, .templateTrap");
+  const other = under?.closest(".assignedBlade, .assignedTrap, .assignedPierce, .templateBlade, .templateTrap");
   if (other === drag.card) { drag.zone = null; return; }
   if (other && other.parentElement === zone && other !== drag.card) {
     const rect = other.getBoundingClientRect();
@@ -1193,9 +1259,9 @@ function handleMobilePointerUp(event) {
     const zone = drag.zone;
     const card = drag.card;
     const assigned = card.classList.contains("assignedBlade") ||
-      card.classList.contains("assignedTrap");
+      card.classList.contains("assignedTrap") || card.classList.contains("assignedPierce");
     const templateMove = isTemplateList(zone);
-    const placed = (assigned || templateMove) ? card : createAssignedModifier(card.dataset.type, {
+    const placed = (assigned || templateMove) ? card : createAssignedModifier(zone.classList.contains("pierceDropZone") ? "pierce" : card.dataset.type, {
       sourceId: card.dataset.id,
       name: card.querySelector(".templateModifierName").value,
       percent: card.querySelector(".modifierPercent").value
@@ -1224,3 +1290,91 @@ function cancelMobilePointerDrag() {
   document.querySelectorAll(".reorderBefore, .reorderAfter").forEach(el =>
     el.classList.remove("reorderBefore", "reorderAfter"));
 }
+
+// Close resistance menus when clicking outside, including another picker.
+document.addEventListener("click", event => {
+  const activePicker = event.target.closest(".resistanceSchoolPicker");
+  document.querySelectorAll(".resistanceSchoolPicker[open]").forEach(picker => {
+    if (picker !== activePicker) picker.open = false;
+  });
+}, true);
+
+// Also enforce a single open picker for keyboard or programmatic opening.
+document.addEventListener("toggle", event => {
+  const picker = event.target;
+  if (!picker.matches(".resistanceSchoolPicker") || !picker.open) return;
+  document.querySelectorAll(".resistanceSchoolPicker[open]").forEach(other => {
+    if (other !== picker) other.open = false;
+  });
+}, true);
+
+
+// Live help annotations, anchored to existing calculator controls.
+(() => {
+  const toggle = document.getElementById("calculatorHelpToggle");
+  const overlay = document.getElementById("calculatorHelp");
+  const svg = overlay.querySelector(".liveGuideLines");
+  const bottom = overlay.querySelector(".liveGuideBottom");
+  const main = document.querySelector("body > main");
+  const background = [document.querySelector("body > header"), main];
+  const visible = el => el && el.getClientRects().length && el.getBoundingClientRect().width > 0;
+  const ns = "http://www.w3.org/2000/svg";
+  function shape(tag, attrs) {
+    const el = document.createElementNS(ns, tag);
+    Object.entries(attrs).forEach(([k,v]) => el.setAttribute(k,v));
+    svg.append(el); return el;
+  }
+  function draw() {
+    if (overlay.hidden) return;
+    const origin = overlay.getBoundingClientRect();
+    bottom.style.top = `${main.getBoundingClientRect().bottom - origin.top + 32}px`;
+    const height = bottom.offsetTop + bottom.offsetHeight + 24;
+    overlay.style.height = `${height}px`;
+    svg.setAttribute("viewBox", `0 0 ${overlay.clientWidth} ${height}`);
+    svg.replaceChildren();
+    const wizard = [...document.querySelectorAll(".wizardBody")].find(visible);
+    const enemy = [...document.querySelectorAll(".enemyBody")].find(visible);
+    const field = (root, selector) => root?.querySelector(selector)?.closest("label");
+    const entries = [
+      [field(wizard,".spellDamageInput"),"base","Spell damage"],
+      [field(wizard,".pipAmountInput"),"base","X-pips"],
+      [field(wizard,".enchantInput"),"base","Enchant"],
+      [field(wizard,".damagePercentInput"),"damage","Damage stat"],
+      [field(wizard,".pierceInput"),"resist","Base pierce"],
+      [wizard?.querySelector(".dotControls"),"dot","Damage over time"],
+      [wizard?.querySelector(".bladeDropZone"),"blades","Blade multipliers"],
+      [wizard?.querySelector(".pierceDropZone"),"resist","Added pierce"],
+      [document.getElementById("bladeTemplatePanel"),"templates","Blade / pierce templates"],
+      [document.getElementById("trapTemplatePanel"),"templates","Trap templates"],
+      [field(enemy,".healthInput"),"total","Target health"],
+      [enemy?.querySelector(".resistanceBlock"),"resist","School resistance"],
+      [enemy?.querySelector(".trapDropZone"),"traps","Trap multipliers"],
+      [document.querySelector(".calculateButton"),"calculate","Automatic selection"]
+    ].filter(([el])=>visible(el));
+    const rect = el => {const r=el.getBoundingClientRect();return {x:r.left-origin.left,y:r.top-origin.top,w:r.width,h:r.height};};
+    entries.forEach(([el,key,label],i)=>{
+      const a=rect(el), b=rect(document.getElementById(`guide-${key}`));
+      const x=a.x+a.w/2, y=a.y+a.h, tx=b.x+b.w/2, ty=b.y;
+      const bend=y+(ty-y)*(.70+(i%4)*.05);
+      shape("path",{d:`M ${x} ${y} V ${bend} H ${tx} V ${ty}`,fill:"none",stroke:"white","stroke-width":1,"stroke-opacity":.85});
+    });
+    entries.forEach(([el,key,label])=>{
+      const a=rect(el);
+      shape("rect",{x:a.x,y:a.y,width:a.w,height:a.h,rx:4,fill:"none",stroke:"white","stroke-width":2});
+      const t=shape("text",{x:a.x+4,y:a.y-5,fill:"white","font-size":12,"font-weight":700,stroke:"black","stroke-width":3,"paint-order":"stroke"});t.textContent=label;
+    });
+  }
+  function setHelp(open) {
+    overlay.hidden = !open;
+    toggle.setAttribute("aria-expanded",String(open));
+    toggle.setAttribute("aria-label",open?"Close calculator help":"Open calculator help");
+    background.forEach(el=>{el.inert=open;});
+    if(open) requestAnimationFrame(draw);
+    else {overlay.style.height="";svg.replaceChildren();}
+    toggle.focus({preventScroll:true});
+  }
+  toggle.addEventListener("click",()=>setHelp(overlay.hidden));
+  document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!overlay.hidden)setHelp(false);});
+  window.addEventListener("resize",draw);
+  if(typeof ResizeObserver!=="undefined")new ResizeObserver(draw).observe(main);
+})();
