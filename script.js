@@ -1354,9 +1354,15 @@ document.addEventListener("toggle", event => {
     const rect = el => {const r=el.getBoundingClientRect();return {x:r.left-origin.left,y:r.top-origin.top,w:r.width,h:r.height};};
     entries.forEach(([el,key,label],i)=>{
       const a=rect(el), b=rect(document.getElementById(`guide-${key}`));
-      const x=a.x+a.w/2, y=a.y+a.h, tx=b.x+b.w/2, ty=b.y;
-      const bend=y+(ty-y)*(.70+(i%4)*.05);
-      shape("path",{d:`M ${x} ${y} V ${bend} H ${tx} V ${ty}`,fill:"none",stroke:"white","stroke-width":1,"stroke-opacity":.85});
+      const bounds=rect(main);
+      const left=a.x+a.w/2 < bounds.x+bounds.w/2;
+      const edge=left ? bounds.x : bounds.x+bounds.w;
+      const gutter=left ? edge : overlay.clientWidth-edge;
+      const lane=Math.max(2,gutter*(0.18+0.64*(i+1)/(entries.length+1)));
+      const side=left ? Math.max(2,edge-lane) : Math.min(overlay.clientWidth-2,edge+lane);
+      const x=left?a.x:a.x+a.w, y=a.y+a.h/2;
+      const tx=left?b.x:b.x+b.w, ty=b.y+b.h/2;
+      shape("path",{d:`M ${x} ${y} H ${side} V ${ty} H ${tx}`,fill:"none",stroke:"white","stroke-width":1,"stroke-opacity":.85});
     });
     entries.forEach(([el,key,label])=>{
       const a=rect(el);
