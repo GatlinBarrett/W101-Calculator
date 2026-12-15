@@ -1307,3 +1307,74 @@ document.addEventListener("toggle", event => {
     if (other !== picker) other.open = false;
   });
 }, true);
+
+
+// Live help annotations, anchored to existing calculator controls.
+(() => {
+  const toggle = document.getElementById("calculatorHelpToggle");
+  const overlay = document.getElementById("calculatorHelp");
+  const svg = overlay.querySelector(".liveGuideLines");
+  const bottom = overlay.querySelector(".liveGuideBottom");
+  const main = document.querySelector("body > main");
+  const background = [document.querySelector("body > header"), main];
+  const visible = el => el && el.getClientRects().length && el.getBoundingClientRect().width > 0;
+  const ns = "http://www.w3.org/2000/svg";
+  function shape(tag, attrs) {
+    const el = document.createElementNS(ns, tag);
+    Object.entries(attrs).forEach(([k,v]) => el.setAttribute(k,v));
+    svg.append(el); return el;
+  }
+  function draw() {
+    if (overlay.hidden) return;
+    const origin = overlay.getBoundingClientRect();
+    bottom.style.top = `${main.getBoundingClientRect().bottom - origin.top + 32}px`;
+    const height = bottom.offsetTop + bottom.offsetHeight + 24;
+    overlay.style.height = `${height}px`;
+    svg.setAttribute("viewBox", `0 0 ${overlay.clientWidth} ${height}`);
+    svg.replaceChildren();
+    const wizard = [...document.querySelectorAll(".wizardBody")].find(visible);
+    const enemy = [...document.querySelectorAll(".enemyBody")].find(visible);
+    const field = (root, selector) => root?.querySelector(selector)?.closest("label");
+    const entries = [
+      [field(wizard,".spellDamageInput"),"base","Spell damage"],
+      [field(wizard,".pipAmountInput"),"base","X-pips"],
+      [field(wizard,".enchantInput"),"base","Enchant"],
+      [field(wizard,".damagePercentInput"),"damage","Damage stat"],
+      [field(wizard,".pierceInput"),"resist","Base pierce"],
+      [wizard?.querySelector(".dotControls"),"dot","Damage over time"],
+      [wizard?.querySelector(".bladeDropZone"),"blades","Blade multipliers"],
+      [wizard?.querySelector(".pierceDropZone"),"resist","Added pierce"],
+      [document.getElementById("bladeTemplatePanel"),"templates","Blade / pierce templates"],
+      [document.getElementById("trapTemplatePanel"),"templates","Trap templates"],
+      [field(enemy,".healthInput"),"total","Target health"],
+      [enemy?.querySelector(".resistanceBlock"),"resist","School resistance"],
+      [enemy?.querySelector(".trapDropZone"),"traps","Trap multipliers"],
+      [document.querySelector(".calculateButton"),"calculate","Automatic selection"]
+    ].filter(([el])=>visible(el));
+    const rect = el => {const r=el.getBoundingClientRect();return {x:r.left-origin.left,y:r.top-origin.top,w:r.width,h:r.height};};
+    entries.forEach(([el,key,label],i)=>{
+      const a=rect(el), b=rect(document.getElementById(`guide-${key}`));
+      const x=a.x+a.w/2, y=a.y+a.h, tx=b.x+b.w/2, ty=b.y;
+      const bend=y+(ty-y)*(.70+(i%4)*.05);
+      shape("path",{d:`M ${x} ${y} V ${bend} H ${tx} V ${ty}`,fill:"none",stroke:"white","stroke-width":1,"stroke-opacity":.85});
+    });
+    entries.forEach(([el,key,label])=>{
+      const a=rect(el);
+      shape("rect",{x:a.x,y:a.y,width:a.w,height:a.h,rx:4,fill:"none",stroke:"white","stroke-width":2});
+      const t=shape("text",{x:a.x+4,y:a.y-5,fill:"white","font-size":12,"font-weight":700,stroke:"black","stroke-width":3,"paint-order":"stroke"});t.textContent=label;
+    });
+  }
+  function setHelp(open) {
+    overlay.hidden = !open;
+    toggle.setAttribute("aria-expanded",String(open));
+    toggle.setAttribute("aria-label",open?"Close calculator help":"Open calculator help");
+    background.forEach(el=>{el.inert=open;});
+    if(open) requestAnimationFrame(draw);
+    else {overlay.style.height="";svg.replaceChildren();}
+    toggle.focus({preventScroll:true});
+  }
+  toggle.addEventListener("click",()=>setHelp(overlay.hidden));
+  document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!overlay.hidden)setHelp(false);});
+  window.addEventListener("resize",draw);
+  if(typeof ResizeObserver!=="undefined")new ResizeObserver(draw).observe(main);
+})();
