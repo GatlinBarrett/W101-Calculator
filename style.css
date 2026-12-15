@@ -440,7 +440,7 @@ button, select, input {
 .templateModifierName { touch-action: auto; }
 
 /* Locked blades and traps use a red indeterminate checkbox. */
-.assignedCheck.modifierLocked { accent-color: #e34b4b !important; outline: 1px solid #e34b4b; outline-offset: 1px; }
+.assignedCheck.modifierLocked { accent-color: #c90016 !important; outline: 1px solid #c90016; outline-offset: 1px; }
 
 /* Pierce starts one blade card wide and grows only as cards are added. */
 .wizardModifierLayout { display:flex; align-items:flex-start; gap:2.5px; }
