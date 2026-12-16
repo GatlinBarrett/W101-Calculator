@@ -593,3 +593,7 @@ body.calculatorHelpOpen { overflow:hidden; }
 .wizardDeleteActions button:hover { background: #60396e; }
 
 .bladeSectionLock { margin: 0 0 0 6px; vertical-align: middle; }
+
+/* Copy drag handle: uses existing bottom card space. */
+.copyModifierHandle { position:absolute; right:3px; bottom:2px; font-size:14px; line-height:16px; color:#e7b5ff; cursor:grab; touch-action:none; user-select:none; }
+.copyModifierHandle:active { cursor:grabbing; }

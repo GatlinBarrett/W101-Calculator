@@ -847,7 +847,7 @@ function createAssignedModifier(type, data = {}) {
   const handle = document.createElement("span");
   handle.className = "reorderHandle";
   handle.draggable = true;
-  handle.title = "Drag to change modifier order";
+  handle.title = "Drag to reorder or move to another matching dropbox";
   handle.textContent = "⠿ Move";
 
   const name = document.createElement("input");
@@ -892,6 +892,13 @@ function createAssignedModifier(type, data = {}) {
   card.append(handle, name, percentField);
   card.append(choices);
   card.append(remove);
+  const copy = document.createElement("span");
+  copy.className = "copyModifierHandle";
+  copy.draggable = true;
+  copy.textContent = "⧉";
+  copy.title = "Drag to copy this modifier into a matching dropbox";
+  copy.setAttribute("aria-label", copy.title);
+  card.append(copy);
   return card;
 }
 
@@ -1047,7 +1054,7 @@ function handleDragStart(event) {
     event.dataTransfer.effectAllowed = "move";
     return;
   }
-  const handle = event.target.closest(".reorderHandle");
+  const handle = event.target.closest(".reorderHandle, .copyModifierHandle");
   const assigned = handle?.closest(".assignedBlade, .assignedTrap, .assignedPierce");
   const template = event.target.closest(".templateDragHandle")?.closest(".templateBlade, .templateTrap");
   const card = assigned || template;
@@ -1057,13 +1064,14 @@ function handleDragStart(event) {
   }
 
   card.classList.add("dragging");
+  card.classList.toggle("copyDragging", Boolean(handle?.matches(".copyModifierHandle")));
   event.dataTransfer.setData("text/plain", card.dataset.type);
-  event.dataTransfer.effectAllowed = assigned ? "move" : "copyMove";
+  event.dataTransfer.effectAllowed = assigned ? (card.classList.contains("copyDragging") ? "copy" : "move") : "copyMove";
 }
 
 function handleDragEnd(event) {
   document.querySelectorAll(".wizardDragging").forEach(card => card.classList.remove("wizardDragging"));
-  document.querySelectorAll(".modifierCard.dragging").forEach(card => card.classList.remove("dragging"));
+  document.querySelectorAll(".modifierCard.dragging").forEach(card => card.classList.remove("dragging", "copyDragging"));
   document.querySelectorAll(".dragOver").forEach(zone => zone.classList.remove("dragOver"));
   document.querySelectorAll(".reorderBefore, .reorderAfter").forEach(card => {
     card.classList.remove("reorderBefore", "reorderAfter");
@@ -1086,13 +1094,13 @@ function canDropModifier(card, zone) {
   if (isTemplateList(zone)) return card.parentElement === zone;
   const assigned = card.matches(".assignedBlade, .assignedTrap, .assignedPierce");
   if (zone.classList.contains("pierceDropZone")) {
-    return card.matches(".templateBlade") || (card.matches(".assignedPierce") && card.parentElement === zone);
+    return card.matches(".templateBlade") || card.matches(".assignedPierce");
   }
   if (card.dataset.type === "pierce") return false;
   const correctType = card.dataset.type === "blade"
     ? zone.classList.contains("bladeDropZone")
     : zone.classList.contains("enemyTrapDropZone");
-  return correctType && (!assigned || card.parentElement === zone);
+  return correctType;
 }
 
 function handleDragOver(event) {
@@ -1115,7 +1123,7 @@ function handleDragOver(event) {
   if (!dragged) return;
   if (!canDropModifier(dragged, zone)) return;
   const isAssigned = dragged.matches(".assignedBlade, .assignedTrap, .assignedPierce");
-  const isMove = isAssigned || isTemplateList(zone);
+  const isMove = (isAssigned && !dragged.classList.contains("copyDragging")) || isTemplateList(zone);
 
   event.preventDefault();
   zone.classList.add("dragOver");
@@ -1160,7 +1168,8 @@ function handleDrop(event) {
   event.preventDefault();
   const target = getReorderTarget(event, zone);
   if (event.target.closest(".modifierCard") === dragged) { handleDragEnd(event); return; }
-  if (isAssigned || templateMove) {
+  const sourceZone = dragged.parentElement;
+  if ((isAssigned && !dragged.classList.contains("copyDragging")) || templateMove) {
     if (target) {
       zone.insertBefore(dragged, target.before ? target.card : target.card.nextSibling);
     } else {
@@ -1168,8 +1177,8 @@ function handleDrop(event) {
     }
   } else {
     const newCard = createAssignedModifier(zone.classList.contains("pierceDropZone") ? "pierce" : type, {
-      sourceId: dragged.dataset.id,
-      name: dragged.querySelector(".templateModifierName").value,
+      sourceId: isAssigned ? dragged.dataset.sourceId : dragged.dataset.id,
+      name: dragged.querySelector(".templateModifierName, .assignedModifierName").value,
       percent: dragged.querySelector(".modifierPercent").value
     });
     if (target) zone.insertBefore(newCard, target.before ? target.card : target.card.nextSibling);
@@ -1178,6 +1187,7 @@ function handleDrop(event) {
 
   handleDragEnd(event);
   if (templateMove) { saveCalculatorData(); return; }
+  updateDropHint(sourceZone);
   updateDropHint(zone);
   // The priority calculation depends on DOM order, so update it immediately.
   if (calculationHasRun) calculateDamage(true);
@@ -1740,14 +1750,14 @@ let mobileDrag = null;
 
 function handleMobilePointerDown(event) {
   if (event.pointerType === "mouse" || event.button !== 0) return;
-  const handle = event.target.closest(".reorderHandle");
+  const handle = event.target.closest(".reorderHandle, .copyModifierHandle");
   const template = event.target.closest(".templateDragHandle")?.closest(".templateBlade, .templateTrap");
   const wizard = event.target.closest(".wizardDragHandle")?.closest(".newWizard");
   const card = wizard || handle?.closest(".assignedBlade, .assignedTrap, .assignedPierce") || template;
   if (!card) return;
   mobileDrag = {
     pointerId: event.pointerId,
-    card, wizard: Boolean(wizard),
+    card, wizard: Boolean(wizard), copy: Boolean(handle?.matches(".copyModifierHandle")),
     originX: event.clientX,
     originY: event.clientY,
     x: event.clientX,
@@ -1824,9 +1834,10 @@ function handleMobilePointerUp(event) {
     const assigned = card.classList.contains("assignedBlade") ||
       card.classList.contains("assignedTrap") || card.classList.contains("assignedPierce");
     const templateMove = isTemplateList(zone);
-    const placed = (assigned || templateMove) ? card : createAssignedModifier(zone.classList.contains("pierceDropZone") ? "pierce" : card.dataset.type, {
-      sourceId: card.dataset.id,
-      name: card.querySelector(".templateModifierName").value,
+    const sourceZone = card.parentElement;
+    const placed = ((assigned && !drag.copy) || templateMove) ? card : createAssignedModifier(zone.classList.contains("pierceDropZone") ? "pierce" : card.dataset.type, {
+      sourceId: assigned ? card.dataset.sourceId : card.dataset.id,
+      name: card.querySelector(".templateModifierName, .assignedModifierName").value,
       percent: card.querySelector(".modifierPercent").value
     });
 
@@ -1836,6 +1847,7 @@ function handleMobilePointerUp(event) {
       zone.appendChild(placed);
     }
     if (!templateMove) {
+      updateDropHint(sourceZone);
       updateDropHint(zone);
       if (calculationHasRun) calculateDamage(true);
       else synchronizeAssignedCheckboxes();
