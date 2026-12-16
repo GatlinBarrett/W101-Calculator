@@ -569,7 +569,13 @@ body.calculatorHelpOpen { overflow:hidden; }
 
 /* Editable spell names; modifier card dimensions are unchanged. */
 .spellNameInput { width: min(240px, 100%); font-weight: 700; }
-.primarySpellName { display: block; margin-bottom: 8px; }
+.primarySpellTop { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.primarySpellName { display: block; margin: 0; min-width: 0; flex: 0 1 240px; }
+.primarySpellCollapsed > .wizardBody > .inputContainer > [hidden],
+.primarySpellCollapsed > .wizardBody > .dotControls[hidden],
+.primarySpellCollapsed > .wizardBody > .wizardModifierLayout > .wizardBladePanel[hidden] {
+  display: none !important;
+}
 .extraSpellTitle { flex: 1 1 120px; min-width: 0; max-width: 240px; }
 .extraSpellTop { flex-wrap: wrap; }
 
@@ -600,3 +606,6 @@ body.calculatorHelpOpen { overflow:hidden; }
 
 /* Separate priority calculations from ordinary matchups. */
 .priorityResultsDivider { grid-column: 1 / -1; width: 100%; box-sizing: border-box; border: 0; border-top: 2px solid #9b7ca5; margin: 8px 0; }
+
+/* Hide the shared assigned-pierce panel when Spell 1 is collapsed; keep its data active. */
+.primarySpellCollapsed > .wizardBody > .wizardModifierLayout { display: none !important; }

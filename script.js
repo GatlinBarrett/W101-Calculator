@@ -94,6 +94,7 @@ function saveCalculatorData() {
       id: wizard.dataset.id,
       name: wizard.querySelector(".wizardName").value,
       spellName: wizard.querySelector(".primarySpellName").value,
+      primarySpellIncluded: wizard.querySelector(".primarySpellInclude").checked,
       collapsed: wizard.classList.contains("wizardCollapsed"),
       school: wizard.querySelector(".wizardSchool").value,
       included: wizard.querySelector(".wizardInclude").checked,
@@ -168,7 +169,7 @@ function handleGlobalInput(event) {
     return;
   }
   // Update the displayed figures without rebuilding inputs during typing.
-  if (calculationHasRun && !event.target.matches(".assignedCheck, #allWizards, .priorityCheck, .extraSpellInclude, .wizardInclude, .enemyInclude")) {
+  if (calculationHasRun && !event.target.matches(".assignedCheck, #allWizards, .priorityCheck, .primarySpellInclude, .extraSpellInclude, .wizardInclude, .enemyInclude")) {
     refreshMatchupOutputs();
   }
   saveCalculatorData();
@@ -240,6 +241,11 @@ function handleGlobalChange(event) {
     const row = target.closest(".enemyRow");
     if (target.checked) row.prioritySpellIds.add(target.dataset.spellId);
     else row.prioritySpellIds.delete(target.dataset.spellId);
+    refreshStructure(true);
+    return;
+  }
+  if (target.matches(".primarySpellInclude")) {
+    setPrimarySpellIncluded(target.closest(".newWizard"), target.checked);
     refreshStructure(true);
     return;
   }
@@ -559,7 +565,17 @@ function addWizard(data = {}) {
   extraSpells.className = "extraSpellList";
   const primaryName = makeSpellNameInput(data.spellName, 1);
   primaryName.classList.add("primarySpellName");
-  body.append(primaryName, inputs, dotControls, layout, extraSpells);
+  const primaryTop = document.createElement("div");
+  primaryTop.className = "primarySpellTop";
+  const primaryInclude = document.createElement("input");
+  primaryInclude.type = "checkbox";
+  primaryInclude.className = "primarySpellInclude";
+  primaryInclude.setAttribute("aria-label", "Include Spell 1");
+  const primaryLabel = document.createElement("label");
+  primaryLabel.className = "includeToggle";
+  primaryLabel.append(primaryInclude, document.createTextNode("Include"));
+  primaryTop.append(primaryName, primaryLabel);
+  body.append(primaryTop, inputs, dotControls, layout, extraSpells);
   wizard.append(top, body);
   document.getElementById("wizardList").appendChild(wizard);
 
@@ -567,6 +583,7 @@ function addWizard(data = {}) {
     zone.appendChild(createAssignedModifier("blade", blade));
   });
   updateDropHint(zone);
+  setPrimarySpellIncluded(wizard, data.primarySpellIncluded !== false);
   (data.extraSpells || []).forEach(spell => addExtraSpell(wizard, spell, true));
   updateEffectivePierce(wizard);
 
@@ -682,6 +699,17 @@ function addExtraSpell(wizard, data = {}, restoring = false) {
   renumberSpells(wizard);
   if (!restoring) refreshStructure(true);
   return spell;
+}
+
+function setPrimarySpellIncluded(wizard, included) {
+  wizard.querySelector(".primarySpellInclude").checked = included;
+  const body = wizard.querySelector(".wizardBody");
+  for (const selector of [".spellDamageInput", ".pipAmountInput", ".enchantInput"]) {
+    body.querySelector(selector).closest("label").hidden = !included;
+  }
+  body.querySelector(".dotControls").hidden = !included;
+  body.querySelector(".wizardBladePanel").hidden = !included;
+  wizard.classList.toggle("primarySpellCollapsed", !included);
 }
 
 function setExtraSpellIncluded(spell, included) {
@@ -1204,7 +1232,7 @@ function getCombatSpells() {
         bladeZone: element.querySelector(".wizardBladePanel .bladeDropZone"),
         hasExtraSpells: extras.length > 0
       };
-      return [primary, ...extras.map((spell, i) => ({
+      return [...(element.querySelector(".primarySpellInclude").checked ? [primary] : []), ...extras.map((spell, i) => ({
         ...wizard, id: spell.dataset.id, wizardId: wizard.id, wizardName: wizard.name,
         spellIndex: i + 1, name: `${wizard.name} · ${spell.querySelector(".spellNameInput").value.trim() || `Spell ${i + 2}`}`,
         hasExtraSpells: true, bladeZone: spell.querySelector(".bladeDropZone"),
@@ -1220,6 +1248,17 @@ function getCombatSpells() {
         }))
       })).filter(spell => spell.included)];
     });
+}
+
+// The first enabled spell represents a wizard for shared modifiers and turn order.
+function wizardRepresentatives(spells) {
+  const seen = new Set();
+  return spells.filter(spell => {
+    const id = spell.wizardId || spell.id;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
 }
 
 function matchupKey(spell, enemy) {
@@ -1348,14 +1387,22 @@ function synchronizeAssignedCheckboxes() {
   document.querySelectorAll(".assignedSelections").forEach(area => area.replaceChildren());
 
   for (const spell of spells) {
-    // Extra spell blades have their own matchup state. Shared pierce is rendered
-    // once, on the main wizard, with the primary spell's stable ID.
+    // Each enabled spell has its own blade matchup state.
     const cards = [...spell.bladeZone.querySelectorAll(".assignedBlade")];
-    if (spell.spellIndex === 0) cards.push(...spell.element.querySelectorAll(".assignedPierce"));
     for (const card of cards) {
       const area = card.querySelector(".assignedSelections");
       enemies.forEach((enemy, index) => area.appendChild(makeAssignedCheckbox(
         card.dataset.id, spell, enemy, `E${index + 1}: ${enemy.name}`
+      )));
+    }
+  }
+  // Shared pierce belongs to the wizard even when Spell 1 is excluded.
+  for (const spell of wizardRepresentatives(spells)) {
+    const sharedWizard = { ...spell, id: spell.wizardId || spell.id };
+    for (const card of spell.element.querySelectorAll(".assignedPierce")) {
+      const area = card.querySelector(".assignedSelections");
+      enemies.forEach((enemy, index) => area.appendChild(makeAssignedCheckbox(
+        card.dataset.id, sharedWizard, enemy, `E${index + 1}: ${enemy.name}`
       )));
     }
   }
@@ -1418,7 +1465,7 @@ function renderAllMatchups(shouldOptimize) {
 
   if (!spells.length || !enemies.length) {
     synchronizeAssignedCheckboxes();
-    appendEmpty(results, "Check Include on at least one wizard and one enemy to calculate damage.");
+    appendEmpty(results, "Include at least one spell on an included wizard and one enemy to calculate damage.");
     return;
   }
   if (shouldOptimize) {
@@ -1427,11 +1474,23 @@ function renderAllMatchups(shouldOptimize) {
       for (const spell of spells) {
         const key = matchupKey(spell, enemy);
         const previous = savedMatchupSelections[key] || {};
-        // Only the primary spell stores shared pierce selections.
+        // Spell 1 uses the wizard's shared pierce key as well as its own modifiers.
         const modifiers = [...(spell.spellIndex === 0 ? spell.pierceModifiers : []), ...spell.blades, ...enemy.traps];
         savedMatchupSelections[key] = Object.fromEntries(modifiers.map(item => [
           item.id, previous[item.id] === "locked" ? "locked" : selected.get(spell.id).has(item.id)
         ]));
+      }
+      // When Spell 1 is excluded, save shared pierce separately without
+      // overwriting the excluded spell's retained blade and trap states.
+      for (const spell of wizardRepresentatives(spells)) {
+        if (spell.spellIndex === 0) continue;
+        const key = sharedPierceKey(spell, enemy);
+        const state = savedMatchupSelections[key] ||= {};
+        for (const mod of spell.pierceModifiers) {
+          if (state[mod.id] !== "locked") {
+            state[mod.id] = selected.get(spell.wizardId || spell.id).has(mod.id);
+          }
+        }
       }
     }
   }
@@ -1524,6 +1583,11 @@ function chooseMinimumModifiers(wizard, enemy, previous = {}) {
 // through wizards, one modifier per pass, retaining each wizard's card order.
 function chooseOrderedModifiers(spells, enemy, enemies = [enemy]) {
   const selected = new Map(spells.map(spell => [spell.id, new Set()]));
+  // The shared pierce key must exist even when the primary spell is excluded.
+  for (const spell of wizardRepresentatives(spells)) {
+    const id = spell.wizardId || spell.id;
+    if (!selected.has(id)) selected.set(id, new Set());
+  }
   const active = eligibleSpellsForEnemy(spells, enemy, enemies);
   const priority = active.filter(spell => isPrioritySpell(spell, enemy));
   const groups = priority.length ? [priority] : allWizardsMode ? [active] : active.map(spell => [spell]);
@@ -1550,7 +1614,7 @@ function chooseOrderedModifiers(spells, enemy, enemies = [enemy]) {
         }
       }
     };
-    const primaries = spells.filter(spell => spell.spellIndex === 0);
+    const primaries = wizardRepresentatives(spells);
     const siblings = primary => spells.filter(spell => spell.wizardId === primary.wizardId);
     roundRobin(primaries.map(primary => primary.pierceModifiers.map(mod => ({primary, mod}))), ({primary, mod}) => {
       if (!siblings(primary).some(needs) || !available(primary, mod, true)) return false;
@@ -1572,7 +1636,7 @@ function chooseOrderedModifiers(spells, enemy, enemies = [enemy]) {
   }
 
   // Shared pierce: first wizard to last. Consider any group that benefits from it.
-  const primaries = spells.filter(spell => spell.spellIndex === 0);
+  const primaries = wizardRepresentatives(spells);
   for (const primary of primaries) {
     const siblings = spells.filter(spell => spell.wizardId === primary.wizardId);
     for (const mod of primary.pierceModifiers) {
@@ -1889,6 +1953,7 @@ document.addEventListener("toggle", event => {
       [assignedExample?.querySelector(".reorderHandle"),"move-copy","Move modifier"],
       [assignedExample?.querySelector(".copyModifierHandle"),"move-copy","Copy modifier"],
       [wizard?.querySelector(".primarySpellName"),"spells","Spell 1 name"],
+      [wizard?.querySelector(".primarySpellInclude"),"spells","Include Spell 1"],
       [wizard?.closest(".newWizard")?.querySelector(".wizardDragHandle"),"calculate","Wizard order"],
       [wizard?.closest(".newWizard")?.querySelector(".addSpellButton"),"spells","Add spell"],
       [extra?.querySelector(".spellNameInput"),"spells","Additional spell name"],
