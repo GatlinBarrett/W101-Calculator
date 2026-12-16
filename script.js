@@ -1314,29 +1314,22 @@ function baseDamage(wizard) {
     (1 + wizard.percentMod / 100);
 }
 
-function damageBeforeModifiers(wizard, enemy) {
-  return baseDamage(wizard) *
-    Math.max(0, 1 - (resistanceForSchool(enemy, wizard.school) - wizard.pierce) / 100);
+function resistanceMultiplier(wizard, enemy) {
+  return Math.max(0, 1 - (resistanceForSchool(enemy, wizard.school) - wizard.pierce) / 100);
 }
 
 function dotDamageForMatchup(wizard, enemy, selectedIds) {
   if (!wizard.dotEnabled) return 0;
   const { dotEnchant } = getEnchantSplit(wizard);
-  const resistMultiplier = Math.max(
-    0, 1 - (resistanceForSchool(enemy, wizard.school) - wizard.pierce) / 100
-  );
-  const dotBase = (wizard.dotDamage + dotEnchant) *
-    (1 + wizard.percentMod / 100) * resistMultiplier;
-  return applyModifiers(
-    dotBase,
-    wizard.blades.filter(item => selectedIds.has(item.id))
-  );
+  const dotBase = (wizard.dotDamage + dotEnchant) * (1 + wizard.percentMod / 100);
+  return applyModifiers(dotBase, wizard.blades.filter(item => selectedIds.has(item.id))) *
+    resistanceMultiplier(wizard, enemy);
 }
 
 function combinedDamageForMatchup(wizard, enemy, selectedIds) {
   wizard = { ...wizard, pierce: effectivePierce(wizard, selectedIds) };
   const modifiers = [...wizard.blades, ...enemy.traps].filter(item => selectedIds.has(item.id));
-  const direct = applyModifiers(damageBeforeModifiers(wizard, enemy), modifiers);
+  const direct = applyModifiers(baseDamage(wizard), modifiers) * resistanceMultiplier(wizard, enemy);
   return direct + dotDamageForMatchup(wizard, enemy, selectedIds);
 }
 
@@ -1658,15 +1651,15 @@ function updateMatchupCard(card) {
     `${priority ? "Priority · " : ""}Wizard ${wizard.index + 1} · ${wizard.school} · Enemy health ${formatNumber(enemy.health)} · ${formatNumber(resistanceForSchool(enemy, wizard.school))}% resist`;
   const selectedIds = selectedIdsForSpell(wizard, enemy);
   wizard = { ...wizard, pierce: effectivePierce(wizard, selectedIds) };
-  const base = damageBeforeModifiers(wizard, enemy);
-  const bladeOnly = applyModifiers(base, wizard.blades.filter(item => selectedIds.has(item.id)));
-  const noResistBladeDamage = applyModifiers(baseDamage(wizard) * (1 + wizard.pierce / 100),
-    wizard.blades.filter(item => selectedIds.has(item.id)));
+  const base = baseDamage(wizard);
+  const resistMultiplier = resistanceMultiplier(wizard, enemy);
+  const bladeOnly = applyModifiers(base, wizard.blades.filter(item => selectedIds.has(item.id))) * resistMultiplier;
+  const noResistBladeDamage = applyModifiers(base, wizard.blades.filter(item => selectedIds.has(item.id))) * (1 + wizard.pierce / 100);
   const allModifiers = [
     ...wizard.blades.map(item => ({ ...item, kind: "blade" })),
     ...enemy.traps.map(item => ({ ...item, kind: "trap" }))
   ];
-  const finalDamage = applyModifiers(base, allModifiers.filter(item => selectedIds.has(item.id)));
+  const finalDamage = applyModifiers(base, allModifiers.filter(item => selectedIds.has(item.id))) * resistMultiplier;
 
   card.querySelector(".noResistDamageLine").textContent =
     `Blades + pierce (resist = 0): ${formatNumber(noResistBladeDamage)}`;
