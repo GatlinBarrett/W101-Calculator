@@ -1911,7 +1911,10 @@ document.addEventListener("toggle", event => {
     const enemy = [...document.querySelectorAll(".enemyBody")].find(visible);
     const field = (root, selector) => root?.querySelector(selector)?.closest("label");
     const extra = [...(wizard?.querySelectorAll(".extraSpell") || [])].find(visible);
+    const assignedExample = [...document.querySelectorAll(".assignedBlade, .assignedTrap, .assignedPierce")].find(el => visible(el) && visible(el.querySelector(".copyModifierHandle")));
     const entries = [
+      [assignedExample?.querySelector(".reorderHandle"),"move-copy","Move modifier"],
+      [assignedExample?.querySelector(".copyModifierHandle"),"move-copy","Copy modifier"],
       [wizard?.querySelector(".primarySpellName"),"spells","Spell 1 name"],
       [wizard?.closest(".newWizard")?.querySelector(".wizardDragHandle"),"calculate","Wizard order"],
       [wizard?.closest(".newWizard")?.querySelector(".addSpellButton"),"spells","Add spell"],
