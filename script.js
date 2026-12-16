@@ -185,23 +185,25 @@ function setAllWizardsMode(enabled) {
 }
 
 // Set exactly one eligible owner per trap. null means manually locked for everyone.
-function trapOwnerFor(trap, spells) {
+function trapOwnerFor(trap, spells, traps = []) {
   const owner = allWizardTrapOwners[trap.id];
   if (owner === null) return null;
-  return spells.some(spell => spell.id === owner) ? owner : spells[0]?.id;
+  const firstSpells = [...new Map(spells.map(spell => [spell.wizardId || spell.id, spells.find(item => (item.wizardId || item.id) === (spell.wizardId || spell.id))])).values()];
+  const index = Math.max(0, traps.findIndex(item => item.id === trap.id));
+  return spells.some(spell => spell.id === owner) ? owner : firstSpells[index % firstSpells.length]?.id;
 }
 
 function normalizeTeamTraps(spells, enemies) {
   if (!allWizardsMode || !spells.length) return;
   for (const enemy of enemies) {
     for (const trap of enemy.traps) {
-      // Default ownership follows the first included spell; explicit ownership
+      // Default ownership rotates through eligible wizards; explicit ownership
       // follows the spell's stable ID when wizard cards are reordered.
       if (allWizardTrapOwners[trap.id] != null &&
           !spells.some(spell => spell.id === allWizardTrapOwners[trap.id])) {
         delete allWizardTrapOwners[trap.id];
       }
-      const owner = trapOwnerFor(trap, eligibleSpellsForEnemy(spells, enemy, enemies));
+      const owner = trapOwnerFor(trap, eligibleSpellsForEnemy(spells, enemy, enemies), enemy.traps);
       for (const spell of spells) {
         const key = matchupKey(spell, enemy);
         const state = savedMatchupSelections[key] ||= {};
@@ -295,7 +297,7 @@ function handleGlobalChange(event) {
       const enemies = [...document.querySelectorAll(".enemyRow")].filter(row => row.querySelector(".enemyInclude").checked).map(getEnemyData);
       const eligible = eligibleSpellsForEnemy(getCombatSpells(), enemy, enemies);
       if (!eligible.some(spell => spell.id === spellId)) { paintAssignedCheckbox(checkbox, "locked"); return; }
-      const owner = trapOwnerFor({ id }, eligible);
+      const owner = trapOwnerFor({ id }, eligible, enemy.traps);
       if (owner !== spellId) {
         allWizardTrapOwners[id] = spellId;
         state[id] = false;
@@ -1570,8 +1572,8 @@ function chooseMinimumModifiers(wizard, enemy, previous = {}) {
 
 // Each priority spell is its own full-health group; only the rest are pooled.
 // Pierce belongs to the wizard and affects all of that wizard's enabled spells.
-// Stop each group once it reaches the enemy's health. Blade selection follows
-// wizard order, then spell order, then the blade cards from left to right.
+// Stop each group once it reaches the enemy's health. Team mode rotates
+// through wizards, one modifier per pass, retaining each wizard's card order.
 function chooseOrderedModifiers(spells, enemy, enemies = [enemy]) {
   const selected = new Map(spells.map(spell => [spell.id, new Set()]));
   const active = eligibleSpellsForEnemy(spells, enemy, enemies);
@@ -1593,6 +1595,40 @@ function chooseOrderedModifiers(spells, enemy, enemies = [enemy]) {
   const available = (spell, mod, shared = false) =>
     savedMatchupSelections[shared ? sharedPierceKey(spell, enemy) : matchupKey(spell, enemy)]?.[mod.id] !== "locked";
 
+  if (allWizardsMode) {
+    // Each pass takes at most one available modifier per wizard, in visual order.
+    const roundRobin = (queues, apply) => {
+      while (queues.some(queue => queue.length)) {
+        for (const queue of queues) {
+          while (queue.length) {
+            if (apply(queue.shift())) break;
+          }
+        }
+      }
+    };
+    const primaries = spells.filter(spell => spell.spellIndex === 0);
+    const siblings = primary => spells.filter(spell => spell.wizardId === primary.wizardId);
+    roundRobin(primaries.map(primary => primary.pierceModifiers.map(mod => ({primary, mod}))), ({primary, mod}) => {
+      if (!siblings(primary).some(needs) || !available(primary, mod, true)) return false;
+      pierceIds(primary).add(mod.id);
+      return true;
+    });
+    roundRobin(primaries.map(primary => enemy.traps.flatMap(trap => {
+      const owner = siblings(primary).find(spell => spell.id === trapOwnerFor(trap, active, enemy.traps));
+      return owner ? [{spell: owner, mod: trap}] : [];
+    })), ({spell, mod}) => {
+      if (!needs(spell) || !available(spell, mod)) return false;
+      selected.get(spell.id).add(mod.id);
+      return true;
+    });
+    roundRobin(primaries.map(primary => siblings(primary).flatMap(spell => spell.blades.map(mod => ({spell, mod})))), ({spell, mod}) => {
+      if (!needs(spell) || !available(spell, mod)) return false;
+      selected.get(spell.id).add(mod.id);
+      return true;
+    });
+    return selected;
+  }
+
   // Shared pierce: first wizard to last. Consider any group that benefits from it.
   const primaries = spells.filter(spell => spell.spellIndex === 0);
   for (const primary of primaries) {
@@ -1607,7 +1643,7 @@ function chooseOrderedModifiers(spells, enemy, enemies = [enemy]) {
   // selected owner (one spell, and therefore one wizard) may use each trap.
   for (const trap of enemy.traps) {
     const eligible = allWizardsMode
-      ? spells.filter(spell => spell.id === trapOwnerFor(trap, active))
+      ? spells.filter(spell => spell.id === trapOwnerFor(trap, active, enemy.traps))
       : spells;
     for (const spell of eligible) {
       if (needs(spell) && available(spell, trap)) selected.get(spell.id).add(trap.id);
