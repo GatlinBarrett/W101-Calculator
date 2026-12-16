@@ -14,7 +14,7 @@
   </header>
   <main class="calculatorContainer">
     <section class="section">
-      <div class="sectionHeading"><h2>Wizards</h2><button type="button" onclick="addWizard()">New Wizard</button></div>
+      <div class="sectionHeading wizardSectionHeading"><h2>Wizards</h2><label class="includeToggle allWizardsToggle" title="Combine included wizards against each enemy"><input type="checkbox" id="allWizards">All Wizards</label><button type="button" onclick="addWizard()">New Wizard</button></div>
       <div id="wizardList" class="wizardList"></div>
     </section>
     <section class="section">
@@ -44,7 +44,7 @@
         <button type="button" class="calculateButton" onclick="calculateDamage()">Calculate Minimum Modifiers</button>
         <button type="button" class="secondaryButton" onclick="clearSavedData()">Clear Saved Calculator Data</button>
       </div>
-      <p class="helpText">Calculate uses assigned pierce, then traps, then blades, each from left to right, stopping when the enemy can be defeated. Toggle the matchup checkboxes afterward to update damage immediately.</p>
+      <p class="helpText">Calculate uses assigned pierce, then traps, then blades, stopping when the target can be defeated. In All Wizards mode, blades are considered from the top wizard down, spell by spell, left to right. Priority spells target full enemy health separately; other spells combine their damage. Each assigned trap can benefit one spell. Toggle matchup checkboxes afterward to update damage immediately.</p>
       <div id="results" class="results"></div>
     </section>
   </main>
@@ -56,7 +56,9 @@
       <p>White outlines identify the actual controls above. Scroll through the page to follow their connections. The first expanded wizard and enemy are annotated as examples.</p>
       <div class="liveGuideNotes">
         <p id="guide-templates">Templates: drag blades into Blades or Pierce, and traps into Traps. Drag cards to reorder them.</p>
-        <p id="guide-calculate">Calculate: selects available pierce, traps, then blades from left to right until damage reaches health. Checkboxes cycle available → enabled → locked out. Locked modifiers are skipped.</p>
+        <p id="guide-calculate">Calculate: selects available pierce, traps, then blades from left to right until damage reaches health. Checkboxes cycle available → enabled → locked out. Locked modifiers are skipped. Drag the handle beside a wizard number to choose calculation order.</p>
+        <p id="guide-spells">Spells: name the initial spell and any additional spells using their name fields. Add Spell creates a separate damage, X-pip, enchant, DoT and blade setup; all spells share wizard damage stat and pierce. Uncheck Include on an additional spell to collapse and exclude it. Trap labels retain S1, S2, etc. according to spell order.</p>
+        <p id="guide-priority">Priority: in All Wizards mode, each enemy lists enabled spells by wizard and spell name. Checked priority spells target full enemy health individually; unchecked spells combine damage. Each trap can benefit only one spell; click a locked trap checkbox to transfer eligibility.</p>
         <p id="guide-dot">DoT: enter total damage over time. Enchant is split equally with an initial hit, or applied entirely to DoT if there is no initial hit. No traps apply to DoT.</p>
       </div>
         <div class="guideEquation"><h3>Damage equation</h3><div class="guideFormula">

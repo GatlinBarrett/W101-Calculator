@@ -7,6 +7,10 @@ let enemyNumber = 0;
 let calculationHasRun = false;
 let initializing = true;
 let savedMatchupSelections = {};
+let allWizardsMode = false;
+// Individual and group selections remain separate, including manual locks.
+let inactiveMatchupSelections = {};
+let allWizardTrapOwners = {};
 
 document.addEventListener("DOMContentLoaded", initializeCalculator);
 
@@ -23,7 +27,13 @@ function initializeCalculator() {
   setTemplateMinimized("bladeTemplatePanel", Boolean(saved?.bladeTemplatesCollapsed));
   setTemplateMinimized("trapTemplatePanel", Boolean(saved?.trapTemplatesCollapsed));
 
-  savedMatchupSelections = saved?.matchupSelections || {};
+  allWizardsMode = Boolean(saved?.allWizards);
+  document.getElementById("allWizards").checked = allWizardsMode;
+  const individualSelections = saved?.matchupSelections || {};
+  const teamSelections = saved?.allWizardMatchupSelections || {};
+  savedMatchupSelections = allWizardsMode ? teamSelections : individualSelections;
+  inactiveMatchupSelections = allWizardsMode ? individualSelections : teamSelections;
+  allWizardTrapOwners = saved?.allWizardTrapOwners || {};
   calculationHasRun = Boolean(saved?.calculationHasRun);
 
   document.addEventListener("input", handleGlobalInput);
@@ -38,9 +48,9 @@ function initializeCalculator() {
   document.addEventListener("pointerup", handleMobilePointerUp);
   document.addEventListener("pointercancel", cancelMobilePointerDrag);
 
+  initializing = false;
   if (calculationHasRun) renderAllMatchups(false);
   else synchronizeAssignedCheckboxes();
-  initializing = false;
   saveCalculatorData();
 }
 
@@ -76,6 +86,7 @@ function saveCalculatorData() {
     wizards: [...document.querySelectorAll(".newWizard")].map(wizard => ({
       id: wizard.dataset.id,
       name: wizard.querySelector(".wizardName").value,
+      spellName: wizard.querySelector(".primarySpellName").value,
       collapsed: wizard.classList.contains("wizardCollapsed"),
       school: wizard.querySelector(".wizardSchool").value,
       included: wizard.querySelector(".wizardInclude").checked,
@@ -91,10 +102,17 @@ function saveCalculatorData() {
         percent: card.querySelector(".modifierPercent").value,
         name: card.querySelector(".assignedModifierName").value
       })),
-      blades: [...wizard.querySelectorAll(".assignedBlade")].map(card => ({
-        id: card.dataset.id, sourceId: card.dataset.sourceId,
-        percent: card.querySelector(".modifierPercent").value,
-        name: card.querySelector(".assignedModifierName").value
+      blades: serializeBlades(wizard.querySelector(".wizardBladePanel .bladeDropZone")),
+      extraSpells: [...wizard.querySelectorAll(".extraSpell")].map(spell => ({
+        id: spell.dataset.id,
+        name: spell.querySelector(".spellNameInput").value,
+        included: spell.querySelector(".extraSpellInclude").checked,
+        spellDamage: spell.querySelector(".spellDamageInput").value,
+        pips: spell.querySelector(".pipAmountInput").value,
+        enchant: spell.querySelector(".enchantInput").value,
+        dotEnabled: spell.querySelector(".dotEnabled").checked,
+        dotDamage: spell.querySelector("input.dotDamageInput").value,
+        blades: serializeBlades(spell.querySelector(".bladeDropZone"))
       }))
     })),
     bladeTemplates: [...document.querySelectorAll("#bladeList .templateBlade")].map(card => ({
@@ -111,6 +129,7 @@ function saveCalculatorData() {
       collapsed: row.classList.contains("enemyCollapsed"),
       included: row.querySelector(".enemyInclude").checked,
       health: row.querySelector(".healthInput").value,
+      prioritySpellIds: [...(row.prioritySpellIds || [])],
       resistances: [...row.querySelectorAll(".resistanceEntry")].map(entry => ({
         schools: selectedResistanceSchools(entry),
         percent: entry.querySelector(".resistInput").value
@@ -121,7 +140,10 @@ function saveCalculatorData() {
         name: card.querySelector(".assignedModifierName").value
       }))
     })),
-    matchupSelections: savedMatchupSelections,
+    allWizards: allWizardsMode,
+    matchupSelections: allWizardsMode ? inactiveMatchupSelections : savedMatchupSelections,
+    allWizardMatchupSelections: allWizardsMode ? savedMatchupSelections : inactiveMatchupSelections,
+    allWizardTrapOwners,
     calculationHasRun,
     bladeTemplatesCollapsed: document.getElementById("bladeTemplatePanel").classList.contains("templateCollapsed"),
     trapTemplatesCollapsed: document.getElementById("trapTemplatePanel").classList.contains("templateCollapsed")
@@ -133,74 +155,173 @@ function saveCalculatorData() {
 
 function handleGlobalInput(event) {
   if (!event.target.matches("input")) return;
+  if (event.target.matches(".spellNameInput")) {
+    if (calculationHasRun) refreshMatchupOutputs();
+    else updatePriorityControls(getCombatSpells());
+    saveCalculatorData();
+    return;
+  }
   // Update the displayed figures without rebuilding inputs during typing.
-  if (calculationHasRun && !event.target.classList.contains("assignedCheck")) {
+  if (calculationHasRun && !event.target.matches(".assignedCheck, #allWizards, .priorityCheck, .extraSpellInclude, .wizardInclude, .enemyInclude")) {
     refreshMatchupOutputs();
   }
   saveCalculatorData();
 }
 
 function refreshMatchupOutputs() {
-  document.querySelectorAll(".matchupCard").forEach(card => {
-    const wizard = [...document.querySelectorAll(".newWizard")].map(getWizardData)
-      .find(item => item.id === card.dataset.wizardId);
-    const enemy = [...document.querySelectorAll(".enemyRow")].map(getEnemyData)
-      .find(item => item.id === card.dataset.enemyId);
-    if (!wizard || !enemy) return;
-    card.querySelector(".matchupTitle").textContent = `${wizard.name} vs. ${enemy.name}`;
-    card.querySelector(".matchupSubtitle").textContent =
-      `Wizard ${wizard.index + 1} · ${wizard.school} · Enemy health ${formatNumber(enemy.health)} · ${formatNumber(resistanceForSchool(enemy, wizard.school))}% resist`;
-    updateMatchupCard(card);
-  });
   synchronizeAssignedCheckboxes();
+  document.querySelectorAll(".matchupCard[data-matchup-key]").forEach(updateMatchupCard);
+  refreshTeamSummaries();
+}
+
+function setAllWizardsMode(enabled) {
+  if (enabled === allWizardsMode) return;
+  [savedMatchupSelections, inactiveMatchupSelections] =
+    [inactiveMatchupSelections, savedMatchupSelections];
+  allWizardsMode = enabled;
+  if (calculationHasRun) renderAllMatchups(true);
+  else synchronizeAssignedCheckboxes();
+  saveCalculatorData();
+}
+
+// Set exactly one eligible owner per trap. null means manually locked for everyone.
+function trapOwnerFor(trap, spells) {
+  const owner = allWizardTrapOwners[trap.id];
+  if (owner === null) return null;
+  return spells.some(spell => spell.id === owner) ? owner : spells[0]?.id;
+}
+
+function normalizeTeamTraps(spells, enemies) {
+  if (!allWizardsMode || !spells.length) return;
+  for (const enemy of enemies) {
+    for (const trap of enemy.traps) {
+      // Default ownership follows the first included spell; explicit ownership
+      // follows the spell's stable ID when wizard cards are reordered.
+      if (allWizardTrapOwners[trap.id] != null &&
+          !spells.some(spell => spell.id === allWizardTrapOwners[trap.id])) {
+        delete allWizardTrapOwners[trap.id];
+      }
+      const owner = trapOwnerFor(trap, spells);
+      for (const spell of spells) {
+        const key = matchupKey(spell, enemy);
+        const state = savedMatchupSelections[key] ||= {};
+        state[trap.id] = spell.id === owner ? state[trap.id] === true : "locked";
+      }
+    }
+  }
+}
+
+function setModifierChecks(checks, next) {
+  checks.forEach(checkbox => {
+    const state = savedMatchupSelections[checkbox.dataset.matchupKey] ||= {};
+    state[checkbox.dataset.modifierId] = next;
+    paintAssignedCheckbox(checkbox, next);
+  });
+}
+
+function finishBulkModifierChange() {
+  if (calculationHasRun) refreshMatchupOutputs();
+  else synchronizeAssignedCheckboxes();
+  saveCalculatorData();
 }
 
 function lockAllAssignedModifiers(control) {
-    const modifier = control.closest(".modifierCard");
-    const state = "locked";
-    modifier.querySelectorAll(".assignedCheck").forEach(checkbox => {
-      const key = checkbox.dataset.matchupKey;
-      if (!savedMatchupSelections[key]) savedMatchupSelections[key] = {};
-      savedMatchupSelections[key][checkbox.dataset.modifierId] = state;
-      paintAssignedCheckbox(checkbox, state);
-      const result = [...document.querySelectorAll(".matchupCard")]
-        .find(item => item.dataset.matchupKey === key);
-      if (result) updateMatchupCard(result);
-    });
-    updateLockAllControl(modifier);
-    saveCalculatorData();
+  const modifier = control.closest(".modifierCard");
+  const checks = [...modifier.querySelectorAll(".assignedCheck")];
+  if (!checks.length) return;
+  const isTrap = modifier.matches(".assignedTrap");
+  if (allWizardsMode && isTrap) {
+    allWizardTrapOwners[modifier.dataset.id] = null;
+  }
+  const unlock = isTrap && !allWizardsMode && checks.every(check => check.classList.contains("modifierLocked"));
+  setModifierChecks(checks, unlock ? false : "locked");
+  finishBulkModifierChange();
+}
+
+function addBladeSectionLock(heading, zone) {
+  const control = document.createElement("button");
+  control.type = "button";
+  control.className = "lockAllModifiers bladeSectionLock";
+  control.textContent = "−";
+  control.title = "Disable all assigned blades; click again when all are locked to make them available";
+  control.setAttribute("aria-label", control.title);
+  control.addEventListener("click", () => {
+    const checks = [...zone.querySelectorAll(".assignedBlade .assignedCheck")];
+    if (!checks.length) return;
+    const unlock = checks.every(check => check.classList.contains("modifierLocked"));
+    setModifierChecks(checks, unlock ? false : "locked");
+    finishBulkModifierChange();
+  });
+  heading.append(control);
 }
 
 function handleGlobalChange(event) {
-  if (event.target.matches(".wizardInclude, .enemyInclude")) {
-    if (calculationHasRun) renderAllMatchups(false);
-    else synchronizeAssignedCheckboxes();
-    saveCalculatorData();
+  const target = event.target;
+  if (target.matches("#allWizards")) {
+    setAllWizardsMode(target.checked);
     return;
   }
-  if (event.target.matches(".wizardSchool")) {
+  if (target.matches(".priorityCheck")) {
+    const row = target.closest(".enemyRow");
+    if (target.checked) row.prioritySpellIds.add(target.dataset.spellId);
+    else row.prioritySpellIds.delete(target.dataset.spellId);
+    refreshStructure(true);
+    return;
+  }
+  if (target.matches(".extraSpellInclude")) {
+    setExtraSpellIncluded(target.closest(".extraSpell"), target.checked);
+    refreshStructure(true);
+    return;
+  }
+  if (target.matches(".wizardInclude, .enemyInclude")) {
+    refreshStructure(allWizardsMode);
+    return;
+  }
+  if (target.matches(".wizardSchool")) {
     if (calculationHasRun) refreshMatchupOutputs();
     saveCalculatorData();
     return;
   }
-  if (event.target.matches(".assignedCheck")) {
-    const checkbox = event.target;
+  if (target.matches(".assignedCheck")) {
+    const checkbox = target;
     const key = checkbox.dataset.matchupKey;
-    if (!savedMatchupSelections[key]) savedMatchupSelections[key] = {};
+    const state = savedMatchupSelections[key] ||= {};
     const id = checkbox.dataset.modifierId;
-    const previous = savedMatchupSelections[key][id];
+    const previous = state[id];
+    const modifier = checkbox.closest(".modifierCard");
+    if (allWizardsMode && modifier.matches(".assignedTrap")) {
+      const spellId = key.split("::")[0];
+      const owner = trapOwnerFor({ id }, getCombatSpells());
+      if (owner !== spellId) {
+        allWizardTrapOwners[id] = spellId;
+        state[id] = false;
+      } else if (previous === true) {
+        allWizardTrapOwners[id] = null;
+        state[id] = "locked";
+      } else {
+        state[id] = true;
+      }
+      if (calculationHasRun) renderAllMatchups(false);
+      else synchronizeAssignedCheckboxes();
+      saveCalculatorData();
+      return;
+    }
     const next = previous === true ? "locked" : previous === "locked" ? false : true;
-    savedMatchupSelections[key][id] = next;
+    state[id] = next;
     paintAssignedCheckbox(checkbox, next);
-    updateLockAllControl(checkbox.closest(".modifierCard"));
-
-    const card = [...document.querySelectorAll(".matchupCard")]
-      .find(item => item.dataset.matchupKey === key);
-    if (card) updateMatchupCard(card);
+    updateLockAllControl(modifier);
+    if (calculationHasRun) refreshMatchupOutputs();
     saveCalculatorData();
-  } else if (event.target.matches("input")) {
+  } else if (target.matches("input")) {
     saveCalculatorData();
   }
+}
+
+function refreshStructure(optimize = false) {
+  if (initializing) return;
+  if (calculationHasRun) renderAllMatchups(optimize);
+  else synchronizeAssignedCheckboxes();
+  saveCalculatorData();
 }
 
 function makeNumberInput(className, value, labelText) {
@@ -350,6 +471,30 @@ function addWizard(data = {}) {
 
   const number = document.createElement("span");
   number.className = "wizardNumber";
+  const dragHandle = document.createElement("button");
+  dragHandle.type = "button";
+  dragHandle.className = "wizardDragHandle";
+  dragHandle.draggable = true;
+  dragHandle.textContent = "⠿";
+  dragHandle.title = "Drag to reorder wizards; use Up or Down when focused";
+  dragHandle.setAttribute("aria-label", "Reorder wizard");
+  dragHandle.addEventListener("keydown", event => {
+    if (!["ArrowUp", "ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    const siblings = [...document.querySelectorAll(".newWizard")];
+    const index = siblings.indexOf(wizard);
+    const other = siblings[index + (event.key === "ArrowUp" ? -1 : 1)];
+    if (other) reorderWizard(wizard, other, event.key === "ArrowUp");
+    dragHandle.focus();
+  });
+  const addSpellButton = document.createElement("button");
+  addSpellButton.type = "button";
+  addSpellButton.className = "addSpellButton";
+  addSpellButton.textContent = "+ Add Spell";
+  addSpellButton.addEventListener("click", () => {
+    setWizardMinimized(wizard, false);
+    addExtraSpell(wizard);
+  });
 
   const name = document.createElement("input");
   name.type = "text";
@@ -380,7 +525,7 @@ function addWizard(data = {}) {
   include.checked = data.included !== false;
   include.title = "Include this wizard in calculations";
   includeLabel.append(include, document.createTextNode("Include"));
-  top.append(number, name, school, includeLabel, minimizeButton, deleteButton);
+  top.append(dragHandle, number, name, school, addSpellButton, includeLabel, minimizeButton, deleteButton);
 
   const body = document.createElement("div");
   body.className = "wizardBody";
@@ -424,6 +569,7 @@ function addWizard(data = {}) {
   const zone = document.createElement("div");
   zone.className = "bladeDropZone";
   zone.dataset.zone = "wizard-blades";
+  addBladeSectionLock(heading, zone);
 
   const hint = document.createElement("span");
   hint.className = "dropLabel dropHint";
@@ -451,7 +597,11 @@ function addWizard(data = {}) {
   effective.className = "effectivePierce";
   piercePanel.append(pierceHeading, pierceZone, effective);
   layout.append(bladePanel, piercePanel);
-  body.append(inputs, dotControls, layout);
+  const extraSpells = document.createElement("div");
+  extraSpells.className = "extraSpellList";
+  const primaryName = makeSpellNameInput(data.spellName, 1);
+  primaryName.classList.add("primarySpellName");
+  body.append(primaryName, inputs, dotControls, layout, extraSpells);
   wizard.append(top, body);
   document.getElementById("wizardList").appendChild(wizard);
 
@@ -459,6 +609,7 @@ function addWizard(data = {}) {
     zone.appendChild(createAssignedModifier("blade", blade));
   });
   updateDropHint(zone);
+  (data.extraSpells || []).forEach(spell => addExtraSpell(wizard, spell, true));
   updateEffectivePierce(wizard);
 
   minimizeButton.addEventListener("click", () => {
@@ -467,17 +618,147 @@ function addWizard(data = {}) {
   });
 
   deleteButton.addEventListener("click", () => {
-    wizard.remove();
-    renumberWizards();
-    if (calculationHasRun) renderAllMatchups(false);
-    else synchronizeAssignedCheckboxes();
-    saveCalculatorData();
+    confirmWizardDeletion(() => {
+      forgetSpells([wizard.dataset.id, ...[...wizard.querySelectorAll(".extraSpell")].map(spell => spell.dataset.id)]);
+      wizard.remove();
+      renumberWizards();
+      refreshStructure(allWizardsMode);
+    });
   });
 
   setWizardMinimized(wizard, Boolean(data.collapsed));
   renumberWizards();
-  synchronizeAssignedCheckboxes();
-  saveCalculatorData();
+  refreshStructure(allWizardsMode);
+}
+
+function serializeBlades(zone) {
+  return [...zone.querySelectorAll(".assignedBlade")].map(card => ({
+    id: card.dataset.id, sourceId: card.dataset.sourceId,
+    percent: card.querySelector(".modifierPercent").value,
+    name: card.querySelector(".assignedModifierName").value
+  }));
+}
+
+function makeSpellNameInput(value, number) {
+  const input = document.createElement("input");
+  input.type = "text";
+  input.className = "spellNameInput";
+  input.value = value ?? "";
+  input.placeholder = `Spell ${number}`;
+  input.setAttribute("aria-label", `Spell ${number} name`);
+  return input;
+}
+
+function addExtraSpell(wizard, data = {}, restoring = false) {
+  const spell = document.createElement("section");
+  spell.className = "extraSpell";
+  spell.dataset.id = data.id || createId("spell");
+  const top = document.createElement("div");
+  top.className = "extraSpellTop";
+  const title = makeSpellNameInput(data.name, 2);
+  title.classList.add("extraSpellTitle");
+  const include = document.createElement("input");
+  include.type = "checkbox";
+  include.className = "extraSpellInclude";
+  include.checked = data.included !== false;
+  const label = document.createElement("label");
+  label.className = "includeToggle";
+  label.append(include, document.createTextNode("Include"));
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "deleteSpellButton";
+  remove.textContent = "Delete Spell";
+  remove.addEventListener("click", () => {
+    forgetSpells([spell.dataset.id]);
+    spell.remove();
+    renumberSpells(wizard);
+    refreshStructure(true);
+  });
+  top.append(title, label, remove);
+
+  const body = document.createElement("div");
+  body.className = "extraSpellBody";
+  body.id = `spell-body-${spell.dataset.id}`;
+  include.setAttribute("aria-controls", body.id);
+  const inputs = document.createElement("div");
+  inputs.className = "inputContainer extraSpellInputs";
+  inputs.append(
+    makeNumberInput("spellDamageInput", data.spellDamage ?? 0, "Spell Damage"),
+    makeNumberInput("pipAmountInput", data.pips ?? 1, "X-Pip Amount"),
+    makeNumberInput("enchantInput", data.enchant ?? 0, "Enchant")
+  );
+  const dotControls = document.createElement("div");
+  dotControls.className = "dotControls";
+  const dotLabel = document.createElement("label");
+  dotLabel.className = "dotToggle";
+  const dot = document.createElement("input");
+  dot.type = "checkbox";
+  dot.className = "dotEnabled";
+  dot.checked = Boolean(data.dotEnabled);
+  dotLabel.append(dot, document.createTextNode("DoT"));
+  const dotInput = makeNumberInput("dotDamageInput", data.dotDamage ?? 0, "DoT Base Damage");
+  dotInput.classList.add("dotDamageField");
+  dotInput.hidden = !dot.checked;
+  dot.addEventListener("change", () => {
+    dotInput.hidden = !dot.checked;
+    if (calculationHasRun) refreshMatchupOutputs();
+    saveCalculatorData();
+  });
+  dotControls.append(dotLabel, dotInput);
+  const heading = document.createElement("h3");
+  heading.textContent = "Assigned Blades";
+  const zone = document.createElement("div");
+  zone.className = "bladeDropZone extraSpellBladeZone";
+  zone.dataset.zone = "wizard-blades";
+  addBladeSectionLock(heading, zone);
+  const hint = document.createElement("span");
+  hint.className = "dropLabel dropHint";
+  hint.textContent = "Drop blade templates here";
+  zone.appendChild(hint);
+  (data.blades || []).forEach(blade => zone.appendChild(createAssignedModifier("blade", blade)));
+  updateDropHint(zone);
+  body.append(inputs, dotControls, heading, zone);
+  spell.append(top, body);
+  wizard.querySelector(".extraSpellList").appendChild(spell);
+  setExtraSpellIncluded(spell, include.checked);
+  renumberSpells(wizard);
+  if (!restoring) refreshStructure(true);
+  return spell;
+}
+
+function setExtraSpellIncluded(spell, included) {
+  spell.querySelector(".extraSpellInclude").checked = included;
+  spell.querySelector(".extraSpellBody").hidden = !included;
+  spell.classList.toggle("extraSpellCollapsed", !included);
+}
+
+function renumberSpells(wizard) {
+  [...wizard.querySelectorAll(".extraSpell")].forEach((spell, i) => {
+    const input = spell.querySelector(".extraSpellTitle");
+    input.placeholder = `Spell ${i + 2}`;
+    input.setAttribute("aria-label", `Spell ${i + 2} name`);
+  });
+}
+
+function forgetSpells(ids) {
+  document.querySelectorAll(".enemyRow").forEach(row => ids.forEach(id => row.prioritySpellIds.delete(id)));
+  for (const selections of [savedMatchupSelections, inactiveMatchupSelections]) {
+    Object.keys(selections).forEach(key => {
+      if (ids.includes(key.split("::")[0])) delete selections[key];
+    });
+  }
+  Object.keys(allWizardTrapOwners).forEach(id => {
+    if (ids.includes(allWizardTrapOwners[id])) delete allWizardTrapOwners[id];
+  });
+}
+
+function reorderWizard(wizard, target, before) {
+  const list = document.getElementById("wizardList");
+  if (wizard === target || wizard.parentElement !== list || (target && target.parentElement !== list)) return;
+  if (target) list.insertBefore(wizard, before ? target : target.nextSibling);
+  else list.appendChild(wizard);
+  renumberWizards();
+  refreshStructure(allWizardsMode);
 }
 
 function setWizardMinimized(wizard, minimized) {
@@ -614,6 +895,7 @@ function addEnemy(data = {}) {
   const row = document.createElement("div");
   row.className = "enemyRow";
   row.dataset.id = data.id || createId("enemy");
+  row.prioritySpellIds = new Set(Array.isArray(data.prioritySpellIds) ? data.prioritySpellIds : []);
 
   const top = document.createElement("div");
   top.className = "enemyTop";
@@ -685,7 +967,15 @@ function addEnemy(data = {}) {
     ? data.resistances
     : [{ school: "All Schools", percent: data.resist ?? 0 }];
   normalizeResistanceEntries(existingResistances).forEach(item => addResistanceEntry(resistanceList, item));
-  enemy.append(healthLabel, resistanceBlock);
+  const priority = document.createElement("div");
+  priority.className = "priorityBlock";
+  priority.hidden = true;
+  const priorityTitle = document.createElement("strong");
+  priorityTitle.textContent = "Priority";
+  const priorityList = document.createElement("div");
+  priorityList.className = "priorityList";
+  priority.append(priorityTitle, priorityList);
+  enemy.append(healthLabel, resistanceBlock, priority);
 
   const zone = document.createElement("div");
   zone.className = "enemyTrapDropZone trapDropZone";
@@ -714,7 +1004,8 @@ function addEnemy(data = {}) {
   });
 
   setEnemyMinimized(row, Boolean(data.collapsed));
-  synchronizeAssignedCheckboxes();
+  if (!initializing && allWizardsMode && calculationHasRun) renderAllMatchups(false);
+  else synchronizeAssignedCheckboxes();
   saveCalculatorData();
 }
 
@@ -745,6 +1036,13 @@ function handleDeleteClick(event) {
 document.addEventListener("click", handleDeleteClick);
 
 function handleDragStart(event) {
+  const wizard = event.target.closest(".wizardDragHandle")?.closest(".newWizard");
+  if (wizard) {
+    wizard.classList.add("wizardDragging");
+    event.dataTransfer.setData("text/plain", wizard.dataset.id);
+    event.dataTransfer.effectAllowed = "move";
+    return;
+  }
   const handle = event.target.closest(".reorderHandle");
   const assigned = handle?.closest(".assignedBlade, .assignedTrap, .assignedPierce");
   const template = event.target.closest(".templateDragHandle")?.closest(".templateBlade, .templateTrap");
@@ -760,6 +1058,7 @@ function handleDragStart(event) {
 }
 
 function handleDragEnd(event) {
+  document.querySelectorAll(".wizardDragging").forEach(card => card.classList.remove("wizardDragging"));
   document.querySelectorAll(".modifierCard.dragging").forEach(card => card.classList.remove("dragging"));
   document.querySelectorAll(".dragOver").forEach(zone => zone.classList.remove("dragOver"));
   document.querySelectorAll(".reorderBefore, .reorderAfter").forEach(card => {
@@ -793,6 +1092,19 @@ function canDropModifier(card, zone) {
 }
 
 function handleDragOver(event) {
+  const wizard = document.querySelector(".wizardDragging");
+  if (wizard) {
+    if (!event.target.closest("#wizardList")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    document.querySelectorAll(".reorderBefore, .reorderAfter").forEach(card => card.classList.remove("reorderBefore", "reorderAfter"));
+    const target = event.target.closest(".newWizard");
+    if (target && target !== wizard) {
+      const rect = target.getBoundingClientRect();
+      target.classList.add(event.clientY < rect.top + rect.height / 2 ? "reorderBefore" : "reorderAfter");
+    }
+    return;
+  }
   const zone = event.target.closest(".bladeDropZone, .enemyTrapDropZone, .pierceDropZone, .templateList");
   if (!zone) return;
   const dragged = document.querySelector(".modifierCard.dragging");
@@ -822,6 +1134,16 @@ function handleDragLeave(event) {
 }
 
 function handleDrop(event) {
+  const wizard = document.querySelector(".wizardDragging");
+  if (wizard) {
+    if (!event.target.closest("#wizardList")) return;
+    event.preventDefault();
+    const target = event.target.closest(".newWizard");
+    const rect = target?.getBoundingClientRect();
+    handleDragEnd(event);
+    reorderWizard(wizard, target, rect ? event.clientY < rect.top + rect.height / 2 : false);
+    return;
+  }
   const zone = event.target.closest(".bladeDropZone, .enemyTrapDropZone, .pierceDropZone, .templateList");
   if (!zone) return;
   const dragged = document.querySelector(".modifierCard.dragging");
@@ -896,7 +1218,7 @@ function getWizardData(element) {
     })),
     dotEnabled: element.querySelector(".dotEnabled").checked,
     dotDamage: numeric(element.querySelector("input.dotDamageInput").value),
-    blades: [...element.querySelectorAll(".assignedBlade")].map(card => ({
+    blades: [...element.querySelector(".wizardBladePanel .bladeDropZone").querySelectorAll(".assignedBlade")].map(card => ({
       id: card.dataset.id,
       percent: numeric(card.querySelector(".modifierPercent").value),
       label: card.querySelector(".assignedModifierName").value.trim() || `Blade ${formatPercent(card.querySelector(".modifierPercent").value)}`
@@ -904,10 +1226,91 @@ function getWizardData(element) {
   };
 }
 
+
+function getCombatSpells() {
+  return [...document.querySelectorAll(".newWizard")]
+    .filter(element => element.querySelector(".wizardInclude").checked)
+    .flatMap(element => {
+      const wizard = getWizardData(element);
+      const extras = [...element.querySelectorAll(".extraSpell")];
+      const primary = {
+        ...wizard, wizardId: wizard.id, wizardName: wizard.name, spellIndex: 0,
+        name: `${wizard.name} · ${element.querySelector(".primarySpellName").value.trim() || "Spell 1"}`,
+        bladeZone: element.querySelector(".wizardBladePanel .bladeDropZone"),
+        hasExtraSpells: extras.length > 0
+      };
+      return [primary, ...extras.map((spell, i) => ({
+        ...wizard, id: spell.dataset.id, wizardId: wizard.id, wizardName: wizard.name,
+        spellIndex: i + 1, name: `${wizard.name} · ${spell.querySelector(".spellNameInput").value.trim() || `Spell ${i + 2}`}`,
+        hasExtraSpells: true, bladeZone: spell.querySelector(".bladeDropZone"),
+        included: spell.querySelector(".extraSpellInclude").checked,
+        spellDamage: numeric(spell.querySelector(".spellDamageInput").value),
+        pips: numeric(spell.querySelector(".pipAmountInput").value, 1),
+        enchant: numeric(spell.querySelector(".enchantInput").value),
+        dotEnabled: spell.querySelector(".dotEnabled").checked,
+        dotDamage: numeric(spell.querySelector("input.dotDamageInput").value),
+        blades: [...spell.querySelectorAll(".assignedBlade")].map(card => ({
+          id: card.dataset.id, percent: numeric(card.querySelector(".modifierPercent").value),
+          label: card.querySelector(".assignedModifierName").value.trim() || `Blade ${formatPercent(card.querySelector(".modifierPercent").value)}`
+        }))
+      })).filter(spell => spell.included)];
+    });
+}
+
+function matchupKey(spell, enemy) {
+  return `${spell.id}::${enemy.id}`;
+}
+
+function sharedPierceKey(spell, enemy) {
+  return `${spell.wizardId || spell.id}::${enemy.id}`;
+}
+
+function isPrioritySpell(spell, enemy) {
+  return allWizardsMode && (enemy.prioritySpellIds || []).includes(spell.id);
+}
+
+function selectedIdsForSpell(spell, enemy) {
+  const state = savedMatchupSelections[matchupKey(spell, enemy)] || {};
+  const pierceState = savedMatchupSelections[sharedPierceKey(spell, enemy)] || {};
+  return new Set([
+    ...spell.blades.filter(item => state[item.id] === true).map(item => item.id),
+    ...enemy.traps.filter(item => state[item.id] === true).map(item => item.id),
+    ...spell.pierceModifiers.filter(item => pierceState[item.id] === true).map(item => item.id)
+  ]);
+}
+
+function spellCaption(spell) {
+  return `W${spell.index + 1}${spell.hasExtraSpells ? ` S${spell.spellIndex + 1}` : ""}: ${spell.wizardName}`;
+}
+
+function updatePriorityControls(spells) {
+  document.querySelectorAll(".enemyRow").forEach(row => {
+    const block = row.querySelector(".priorityBlock");
+    block.hidden = !allWizardsMode;
+    const list = block.querySelector(".priorityList");
+    list.replaceChildren();
+    if (!allWizardsMode) return;
+    for (const spell of spells) {
+      const label = document.createElement("label");
+      label.className = "priorityOption";
+      const check = document.createElement("input");
+      check.type = "checkbox";
+      check.className = "priorityCheck";
+      check.dataset.spellId = spell.id;
+      check.checked = row.prioritySpellIds.has(spell.id);
+      const text = document.createElement("span");
+      text.textContent = spell.name;
+      text.title = spell.name;
+      label.append(check, text);
+      list.appendChild(label);
+    }
+  });
+}
+
 function getEnemyData(row) {
   const index = [...document.querySelectorAll(".enemyRow")].indexOf(row);
   return {
-    element: row, id: row.dataset.id,
+    element: row, id: row.dataset.id, prioritySpellIds: [...(row.prioritySpellIds || [])],
     name: row.querySelector(".enemyNameInput").value.trim() || `Enemy ${index + 1}`,
     health: Math.max(0, numeric(row.querySelector(".healthInput").value)),
     resistances: [...row.querySelectorAll(".resistanceEntry")].map(entry => ({
@@ -974,35 +1377,31 @@ function getCurrentSelections() {
 }
 
 function synchronizeAssignedCheckboxes() {
-  const wizards = [...document.querySelectorAll(".newWizard")].filter(el => el.querySelector(".wizardInclude").checked).map(getWizardData);
+  if (initializing) return;
+  const spells = getCombatSpells();
   const enemies = [...document.querySelectorAll(".enemyRow")].filter(el => el.querySelector(".enemyInclude").checked).map(getEnemyData);
+  normalizeTeamTraps(spells, enemies);
+  updatePriorityControls(spells);
+  document.querySelectorAll(".assignedSelections").forEach(area => area.replaceChildren());
 
-  // Each blade has one checkbox per enemy because a wizard may need
-  // different blades for different enemy matchups.
-  wizards.forEach(wizard => {
-    wizard.element.querySelectorAll(".assignedBlade, .assignedPierce").forEach(card => {
+  for (const spell of spells) {
+    // Extra spell blades have their own matchup state. Shared pierce is rendered
+    // once, on the main wizard, with the primary spell's stable ID.
+    const cards = [...spell.bladeZone.querySelectorAll(".assignedBlade")];
+    if (spell.spellIndex === 0) cards.push(...spell.element.querySelectorAll(".assignedPierce"));
+    for (const card of cards) {
       const area = card.querySelector(".assignedSelections");
-      area.replaceChildren();
-      enemies.forEach(enemy => {
-        area.appendChild(makeAssignedCheckbox(
-          card.dataset.id, wizard, enemy, `E${enemies.indexOf(enemy) + 1}: ${enemy.name}`
-        ));
-      });
-    });
-  });
-
-  // Each trap has one checkbox per wizard, with wizard-specific colors.
-  enemies.forEach(enemy => {
+      enemies.forEach((enemy, index) => area.appendChild(makeAssignedCheckbox(
+        card.dataset.id, spell, enemy, `E${index + 1}: ${enemy.name}`
+      )));
+    }
+  }
+  for (const enemy of enemies) {
     enemy.element.querySelectorAll(".assignedTrap").forEach(card => {
       const area = card.querySelector(".assignedSelections");
-      area.replaceChildren();
-      wizards.forEach(wizard => {
-        area.appendChild(makeAssignedCheckbox(
-          card.dataset.id, wizard, enemy, `W${wizard.index + 1}: ${wizard.name}`
-        ));
-      });
+      spells.forEach(spell => area.appendChild(makeAssignedCheckbox(card.dataset.id, spell, enemy, spellCaption(spell))));
     });
-  });
+  }
   document.querySelectorAll(".assignedBlade, .assignedTrap, .assignedPierce").forEach(updateLockAllControl);
 }
 
@@ -1051,70 +1450,59 @@ function calculateDamage(shouldOptimize = true) {
 function renderAllMatchups(shouldOptimize) {
   const results = document.getElementById("results");
   results.replaceChildren();
-  const wizards = [...document.querySelectorAll(".newWizard")].filter(el => el.querySelector(".wizardInclude").checked).map(getWizardData);
+  const spells = getCombatSpells();
   const enemies = [...document.querySelectorAll(".enemyRow")].filter(el => el.querySelector(".enemyInclude").checked).map(getEnemyData);
 
-  if (!wizards.length || !enemies.length) {
-    const message = document.createElement("p");
-    message.className = "emptyMessage";
-    message.textContent = "Check Include on at least one wizard and one enemy to calculate damage.";
-    results.appendChild(message);
+  normalizeTeamTraps(spells, enemies);
+  if (!spells.length || !enemies.length) {
+    synchronizeAssignedCheckboxes();
+    appendEmpty(results, "Check Include on at least one wizard and one enemy to calculate damage.");
     return;
   }
-
-  wizards.forEach(wizard => enemies.forEach(enemy => {
-    const key = `${wizard.id}::${enemy.id}`;
-    const previous = savedMatchupSelections[key] || {};
-    const modifiers = [
-      ...wizard.pierceModifiers,
-      ...wizard.blades.map(item => ({ ...item, kind: "blade" })),
-      ...enemy.traps.map(item => ({ ...item, kind: "trap" }))
-    ];
-
-    let selectedIds;
-    if (shouldOptimize) {
-      selectedIds = chooseMinimumModifiers(wizard, enemy, previous).selectedIds;
-    } else {
-      selectedIds = new Set(modifiers.filter(item => previous[item.id] === true).map(item => item.id));
+  if (shouldOptimize) {
+    for (const enemy of enemies) {
+      const selected = chooseOrderedModifiers(spells, enemy);
+      for (const spell of spells) {
+        const key = matchupKey(spell, enemy);
+        const previous = savedMatchupSelections[key] || {};
+        // Only the primary spell stores shared pierce selections.
+        const modifiers = [...(spell.spellIndex === 0 ? spell.pierceModifiers : []), ...spell.blades, ...enemy.traps];
+        savedMatchupSelections[key] = Object.fromEntries(modifiers.map(item => [
+          item.id, previous[item.id] === "locked" ? "locked" : selected.get(spell.id).has(item.id)
+        ]));
+      }
     }
+  }
 
-    savedMatchupSelections[key] = Object.fromEntries(
-      modifiers.map(item => [item.id, previous[item.id] === "locked" ? "locked" : selectedIds.has(item.id)])
-    );
-
+  const pairs = allWizardsMode
+    ? enemies.flatMap(enemy => spells.map(spell => [spell, enemy]))
+    : spells.flatMap(spell => enemies.map(enemy => [spell, enemy]));
+  for (const [spell, enemy] of pairs) {
+    if (allWizardsMode && spell === spells[0] && spells.some(item => !isPrioritySpell(item, enemy))) {
+      results.appendChild(createTeamSummary(enemy));
+    }
     const card = document.createElement("article");
     card.className = "matchupCard";
-    card.dataset.matchupKey = key;
-    card.dataset.wizardId = wizard.id;
+    card.dataset.matchupKey = matchupKey(spell, enemy);
+    card.dataset.wizardId = spell.wizardId;
+    card.dataset.spellId = spell.id;
     card.dataset.enemyId = enemy.id;
-
-    const title = document.createElement("div");
-    title.className = "matchupTitle";
-    title.textContent = `${wizard.name} vs. ${enemy.name}`;
-
-    const subtitle = document.createElement("div");
-    subtitle.className = "matchupSubtitle";
-    subtitle.textContent = `Wizard ${wizard.index + 1} · ${wizard.school} · Enemy health ${formatNumber(enemy.health)} · ${formatNumber(resistanceForSchool(enemy, wizard.school))}% resist`;
-
-    const bladeLine = document.createElement("div");
-    bladeLine.className = "damageLine bladeDamageLine";
-    const noResistLine = document.createElement("div");
-    noResistLine.className = "damageLine noResistDamageLine";
-    const finalLine = document.createElement("div");
-    finalLine.className = "damageLine finalDamageLine";
-    const dotLine = document.createElement("div");
-    dotLine.className = "damageLine dotDamageLine";
-    const status = document.createElement("div");
-    status.className = "damageLine winStatus";
-    const count = document.createElement("div");
-    count.className = "damageLine modifierCount";
-
-    card.append(title, subtitle, noResistLine, bladeLine, finalLine, dotLine, status, count);
+    card.classList.toggle("priorityResult", isPrioritySpell(spell, enemy));
+    for (const className of [
+      "matchupTitle", "matchupSubtitle", "damageLine noResistDamageLine",
+      "damageLine bladeDamageLine", "damageLine finalDamageLine", "damageLine dotDamageLine",
+      "damageLine winStatus", "damageLine modifierCount"
+    ]) {
+      const line = document.createElement("div");
+      line.className = className;
+      card.appendChild(line);
+    }
     results.appendChild(card);
     updateMatchupCard(card);
-  }));
+  }
 
   synchronizeAssignedCheckboxes();
+  refreshTeamSummaries();
 }
 
 function appendEmpty(parent, text) {
@@ -1159,17 +1547,117 @@ function chooseMinimumModifiers(wizard, enemy, previous = {}) {
   return { selectedIds, damage, wins: damage >= target };
 }
 
+
+// Each priority spell is its own full-health group; only the rest are pooled.
+// Pierce belongs to the wizard and affects all of that wizard's enabled spells.
+// Stop each group once it reaches the enemy's health. Blade selection follows
+// wizard order, then spell order, then the blade cards from left to right.
+function chooseOrderedModifiers(spells, enemy) {
+  const selected = new Map(spells.map(spell => [spell.id, new Set()]));
+  const groups = [];
+  const pooled = allWizardsMode ? spells.filter(spell => !isPrioritySpell(spell, enemy)) : [];
+  if (pooled.length) groups.push(pooled);
+  for (const spell of spells) {
+    if (!allWizardsMode || isPrioritySpell(spell, enemy)) groups.push([spell]);
+  }
+  const groupFor = new Map(groups.flatMap(group => group.map(spell => [spell.id, group])));
+  const pierceIds = spell => selected.get(spell.wizardId || spell.id);
+  const combinedIds = spell => new Set([
+    ...selected.get(spell.id),
+    ...spell.pierceModifiers.filter(mod => pierceIds(spell).has(mod.id)).map(mod => mod.id)
+  ]);
+  const groupDamage = group => group.reduce((sum, spell) =>
+    sum + combinedDamageForMatchup(spell, enemy, combinedIds(spell)), 0);
+  const needs = spell => groupDamage(groupFor.get(spell.id)) < enemy.health;
+  const available = (spell, mod, shared = false) =>
+    savedMatchupSelections[shared ? sharedPierceKey(spell, enemy) : matchupKey(spell, enemy)]?.[mod.id] !== "locked";
+
+  // Shared pierce: first wizard to last. Consider any group that benefits from it.
+  const primaries = spells.filter(spell => spell.spellIndex === 0);
+  for (const primary of primaries) {
+    const siblings = spells.filter(spell => spell.wizardId === primary.wizardId);
+    for (const mod of primary.pierceModifiers) {
+      if (!siblings.some(needs)) break;
+      if (available(primary, mod, true)) pierceIds(primary).add(mod.id);
+    }
+  }
+
+  // Trap order remains left-to-right on each enemy. In team mode only the
+  // selected owner (one spell, and therefore one wizard) may use each trap.
+  for (const trap of enemy.traps) {
+    const eligible = allWizardsMode
+      ? spells.filter(spell => spell.id === trapOwnerFor(trap, spells))
+      : spells;
+    for (const spell of eligible) {
+      if (needs(spell) && available(spell, trap)) selected.get(spell.id).add(trap.id);
+    }
+  }
+
+  // Strict top-down priority: don't jump to a later wizard for larger blades.
+  for (const spell of spells) {
+    for (const blade of spell.blades) {
+      if (!needs(spell)) break;
+      if (available(spell, blade)) selected.get(spell.id).add(blade.id);
+    }
+  }
+  return selected;
+}
+
+function createTeamSummary(enemy) {
+  const card = document.createElement("article");
+  card.className = "matchupCard teamSummary";
+  card.dataset.enemyId = enemy.id;
+  for (const className of ["matchupTitle", "matchupSubtitle", "damageLine teamDamage", "damageLine winStatus", "damageLine modifierCount"]) {
+    const line = document.createElement("div");
+    line.className = className;
+    card.appendChild(line);
+  }
+  return card;
+}
+
+function refreshTeamSummaries() {
+  if (!allWizardsMode) return;
+  const spells = getCombatSpells();
+  const enemies = [...document.querySelectorAll(".enemyRow")].map(getEnemyData);
+  document.querySelectorAll(".teamSummary").forEach(card => {
+    const enemy = enemies.find(item => item.id === card.dataset.enemyId);
+    if (!enemy) return;
+    const pooled = spells.filter(spell => !isPrioritySpell(spell, enemy));
+    let total = 0, blades = 0, traps = 0;
+    const pierce = new Set();
+    for (const spell of pooled) {
+      const ids = selectedIdsForSpell(spell, enemy);
+      total += combinedDamageForMatchup(spell, enemy, ids);
+      blades += spell.blades.filter(item => ids.has(item.id)).length;
+      spell.pierceModifiers.filter(item => ids.has(item.id)).forEach(item => pierce.add(item.id));
+      traps += enemy.traps.filter(item => ids.has(item.id)).length;
+    }
+    card.querySelector(".matchupTitle").textContent = `All Wizards vs. ${enemy.name}`;
+    const priorities = spells.length - pooled.length;
+    card.querySelector(".matchupSubtitle").textContent =
+      `${pooled.length} pooled spell${pooled.length === 1 ? "" : "s"} · Enemy health ${formatNumber(enemy.health)}${priorities ? ` · ${priorities} priority spell${priorities === 1 ? "" : "s"} calculated separately` : ""}`;
+    card.querySelector(".teamDamage").textContent = `Combined damage: ${formatNumber(total)}`;
+    const status = card.querySelector(".winStatus");
+    const wins = total >= enemy.health;
+    status.classList.toggle("win", wins);
+    status.classList.toggle("lose", !wins);
+    status.textContent = wins ? "Defeats enemy" : `Remaining health: ${formatNumber(enemy.health - total)}`;
+    card.querySelector(".modifierCount").textContent =
+      `Selected: ${pierce.size} pierce · ${traps} traps · ${blades} blades`;
+  });
+}
+
 function updateMatchupCard(card) {
-  let wizard = [...document.querySelectorAll(".newWizard")].map(getWizardData)
-    .find(item => item.id === card.dataset.wizardId);
+  let wizard = getCombatSpells().find(item => item.id === card.dataset.spellId);
   const enemy = [...document.querySelectorAll(".enemyRow")].map(getEnemyData)
     .find(item => item.id === card.dataset.enemyId);
   if (!wizard || !enemy) return;
 
-  const state = savedMatchupSelections[card.dataset.matchupKey] || {};
-  const selectedIds = new Set(
-    Object.keys(state).filter(modifierId => state[modifierId] === true)
-  );
+  const priority = isPrioritySpell(wizard, enemy);
+  card.querySelector(".matchupTitle").textContent = `${wizard.name} vs. ${enemy.name}`;
+  card.querySelector(".matchupSubtitle").textContent =
+    `${priority ? "Priority · " : ""}Wizard ${wizard.index + 1} · ${wizard.school} · Enemy health ${formatNumber(enemy.health)} · ${formatNumber(resistanceForSchool(enemy, wizard.school))}% resist`;
+  const selectedIds = selectedIdsForSpell(wizard, enemy);
   wizard = { ...wizard, pierce: effectivePierce(wizard, selectedIds) };
   const base = damageBeforeModifiers(wizard, enemy);
   const bladeOnly = applyModifiers(base, wizard.blades.filter(item => selectedIds.has(item.id)));
@@ -1194,9 +1682,17 @@ function updateMatchupCard(card) {
   const totalDamage = finalDamage + dotDamage;
   const status = card.querySelector(".winStatus");
   const wins = totalDamage >= enemy.health;
-  status.textContent = wins ? "Defeats enemy" : "Does not defeat enemy";
-  status.classList.toggle("win", wins);
-  status.classList.toggle("lose", !wins);
+  if (allWizardsMode && !priority) {
+    const fraction = enemy.health > 0 ? totalDamage / enemy.health * 100 : 0;
+    status.textContent = `Contributes ${formatNumber(totalDamage)} damage${enemy.health > 0 ? ` (${formatNumber(fraction)}% of enemy health)` : ""}`;
+    status.classList.remove("win", "lose");
+  } else {
+    status.textContent = priority
+      ? (wins ? "Priority spell defeats enemy on its own" : `Priority spell: ${formatNumber(enemy.health - totalDamage)} health remaining`)
+      : (wins ? "Defeats enemy" : "Does not defeat enemy");
+    status.classList.toggle("win", wins);
+    status.classList.toggle("lose", !wins);
+  }
   card.querySelector(".modifierCount").textContent = wizard.dotEnabled
     ? `Combined direct + DoT damage: ${formatNumber(totalDamage)} · Selected modifiers: ${selectedIds.size}`
     : `Selected modifiers: ${selectedIds.size}`;
@@ -1235,11 +1731,12 @@ function handleMobilePointerDown(event) {
   if (event.pointerType === "mouse" || event.button !== 0) return;
   const handle = event.target.closest(".reorderHandle");
   const template = event.target.closest(".templateDragHandle")?.closest(".templateBlade, .templateTrap");
-  const card = handle?.closest(".assignedBlade, .assignedTrap, .assignedPierce") || template;
+  const wizard = event.target.closest(".wizardDragHandle")?.closest(".newWizard");
+  const card = wizard || handle?.closest(".assignedBlade, .assignedTrap, .assignedPierce") || template;
   if (!card) return;
   mobileDrag = {
     pointerId: event.pointerId,
-    card,
+    card, wizard: Boolean(wizard),
     originX: event.clientX,
     originY: event.clientY,
     x: event.clientX,
@@ -1266,6 +1763,19 @@ function handleMobilePointerMove(event) {
   if (event.cancelable) event.preventDefault();
 
   const under = document.elementFromPoint(event.clientX, event.clientY);
+  if (drag.wizard) {
+    document.querySelectorAll(".reorderBefore, .reorderAfter").forEach(el => el.classList.remove("reorderBefore", "reorderAfter"));
+    const target = under?.closest(".newWizard");
+    drag.zone = under?.closest("#wizardList") || null;
+    drag.target = target && target !== drag.card ? target : null;
+    if (target === drag.card) drag.zone = null;
+    if (drag.target) {
+      const rect = drag.target.getBoundingClientRect();
+      drag.before = event.clientY < rect.top + rect.height / 2;
+      drag.target.classList.add(drag.before ? "reorderBefore" : "reorderAfter");
+    }
+    return;
+  }
   const zone = under?.closest(".bladeDropZone, .enemyTrapDropZone, .pierceDropZone, .templateList");
   const valid = canDropModifier(drag.card, zone);
 
@@ -1292,6 +1802,11 @@ function handleMobilePointerMove(event) {
 function handleMobilePointerUp(event) {
   const drag = mobileDrag;
   if (!drag || event.pointerId !== drag.pointerId) return;
+  if (drag.active && drag.zone && drag.wizard) {
+    reorderWizard(drag.card, drag.target, drag.before);
+    cancelMobilePointerDrag();
+    return;
+  }
   if (drag.active && drag.zone) {
     const zone = drag.zone;
     const card = drag.card;
@@ -1372,7 +1887,15 @@ document.addEventListener("toggle", event => {
     const wizard = [...document.querySelectorAll(".wizardBody")].find(visible);
     const enemy = [...document.querySelectorAll(".enemyBody")].find(visible);
     const field = (root, selector) => root?.querySelector(selector)?.closest("label");
+    const extra = [...(wizard?.querySelectorAll(".extraSpell") || [])].find(visible);
     const entries = [
+      [wizard?.querySelector(".primarySpellName"),"spells","Spell 1 name"],
+      [wizard?.closest(".newWizard")?.querySelector(".wizardDragHandle"),"calculate","Wizard order"],
+      [wizard?.closest(".newWizard")?.querySelector(".addSpellButton"),"spells","Add spell"],
+      [extra?.querySelector(".spellNameInput"),"spells","Additional spell name"],
+      [extra?.querySelector(".extraSpellInclude"),"spells","Include spell"],
+      [extra?.querySelector(".extraSpellBladeZone"),"blades","Separate spell blades"],
+      [enemy?.querySelector(".priorityBlock"),"priority","Spell priority"],
       [field(wizard,".spellDamageInput"),"base","Spell damage"],
       [field(wizard,".pipAmountInput"),"base","X-pips"],
       [field(wizard,".enchantInput"),"base","Enchant"],
@@ -1386,6 +1909,7 @@ document.addEventListener("toggle", event => {
       [field(enemy,".healthInput"),"total","Target health"],
       [enemy?.querySelector(".resistanceBlock"),"resist","School resistance"],
       [enemy?.querySelector(".trapDropZone"),"traps","Trap multipliers"],
+      [document.querySelector(".allWizardsToggle"),"calculate","Combined wizard damage"],
       [document.querySelector(".calculateButton"),"calculate","Automatic selection"]
     ].filter(([el])=>visible(el));
     const rect = el => {const r=el.getBoundingClientRect();return {x:r.left-origin.left,y:r.top-origin.top,w:r.width,h:r.height};};
@@ -1421,3 +1945,46 @@ document.addEventListener("toggle", event => {
   window.addEventListener("resize",draw);
   if(typeof ResizeObserver!=="undefined")new ResizeObserver(draw).observe(main);
 })();
+
+
+// Confirm wizard deletion without modifying the calculator until Yes is chosen.
+function confirmWizardDeletion(onConfirm) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "wizardDeleteDialog";
+  dialog.setAttribute("aria-labelledby", "wizardDeleteQuestion");
+  const question = document.createElement("h2");
+  question.id = "wizardDeleteQuestion";
+  question.textContent = "Are you sure you want to delete this Wizard?";
+  const actions = document.createElement("div");
+  actions.className = "wizardDeleteActions";
+  const yes = document.createElement("button");
+  yes.type = "button";
+  yes.textContent = "Yes";
+  const no = document.createElement("button");
+  no.type = "button";
+  no.textContent = "No";
+  no.autofocus = true;
+  actions.append(yes, no);
+  dialog.append(question, actions);
+  dialog.addEventListener("close", () => {
+    const confirmed = dialog.returnValue === "yes";
+    dialog.remove();
+    if (confirmed) onConfirm();
+  }, { once: true });
+  yes.addEventListener("click", () => dialog.close("yes"));
+  no.addEventListener("click", () => dialog.close("no"));
+  dialog.addEventListener("cancel", event => {
+    event.preventDefault();
+    dialog.close("no");
+  });
+  let backdropPressed = false;
+  dialog.addEventListener("pointerdown", event => {
+    backdropPressed = event.target === dialog;
+  });
+  dialog.addEventListener("click", event => {
+    if (backdropPressed && event.target === dialog) dialog.close("no");
+    backdropPressed = false;
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+}

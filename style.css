@@ -515,12 +515,81 @@ body.calculatorHelpOpen { overflow:hidden; }
 .liveGuideNotes p { padding:8px; border:1px solid white; margin:8px 0; }
 
 /* Bulk lock control fits within the existing assigned modifier card. */
-.modifierPercentField .lockAllModifiers {
+.modifierPercentField .lockAllModifiers, .bladeSectionLock {
   width: 13px; height: 13px; flex: 0 0 13px;
   background: #c90016; color: white; border: 0; border-radius: 2px;
   padding: 0; min-height: 0; line-height: 13px; font-size: 13px;
   font-weight: bold; margin: 0 2px 0 0;
 }
-.modifierPercentField .lockAllModifiers:hover { background: #a80012;
+.modifierPercentField .lockAllModifiers:hover, .bladeSectionLock:hover { background: #a80012;
 
 }
+
+/* Shared-health calculation mode, without changing assigned card dimensions. */
+.wizardSectionHeading { justify-content: flex-start; }
+.wizardSectionHeading h2 { margin-right: 0; }
+.wizardSectionHeading > button { margin-left: auto; }
+.allWizardsToggle { font-size: 13px; }
+.teamSummary { grid-column: 1 / -1; }
+.teamSummary .teamDamage { font-size: 18px; font-weight: 700; }
+
+/* Wizard order and additional spells; existing modifier card sizing is unchanged. */
+.wizardDragHandle {
+  flex: 0 0 auto; padding: 1px 5px; font-size: 18px; line-height: 1.3;
+  cursor: grab; touch-action: none; user-select: none;
+}
+.wizardDragHandle:active { cursor: grabbing; }
+.newWizard.wizardDragging, .newWizard.touchDragging { opacity: .5; }
+.newWizard.reorderBefore { box-shadow: 0 -3px 0 #d5acff; }
+.newWizard.reorderAfter { box-shadow: 0 3px 0 #d5acff; }
+.extraSpellList:not(:empty) { display: grid; gap: 7px; margin-top: 10px; }
+.extraSpell {
+  padding: 8px; border: 1px solid #886b92; border-radius: 6px;
+  background: rgba(29,16,34,.32); min-width: 0;
+}
+.extraSpellTop { display: flex; align-items: center; gap: 8px; }
+.extraSpellTitle { margin-right: auto; }
+.extraSpellBody { margin-top: 8px; }
+.extraSpellBody[hidden], .priorityBlock[hidden] { display: none !important; }
+.extraSpellInputs { grid-template-columns: repeat(3, minmax(0,1fr)); }
+.extraSpellBladeZone { padding: 7px; gap: 6px; min-height: 112px; }
+.extraSpellBladeZone .assignedBlade { flex: 0 0 133px; max-width: 100%; }
+@supports (width: round(down, 100px, 10px)) {
+  .extraSpellBladeZone { width: calc(round(down, 100% - 11px, 139px) + 11px); max-width: 100%; }
+}
+.priorityBlock { border-top: 1px solid #684a73; padding-top: 7px; }
+.priorityList { display: flex; flex-direction: column; gap: 4px; margin-top: 5px; }
+.priorityOption { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12px; }
+.priorityOption input { flex: 0 0 auto; width: 15px; height: 15px; }
+.priorityOption span { min-width: 0; overflow-wrap: anywhere; }
+.priorityResult { border-color: #d3afe2; }
+@media (max-width: 420px) {
+  .extraSpellInputs { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+
+/* Editable spell names; modifier card dimensions are unchanged. */
+.spellNameInput { width: min(240px, 100%); font-weight: 700; }
+.primarySpellName { display: block; margin-bottom: 8px; }
+.extraSpellTitle { flex: 1 1 120px; min-width: 0; max-width: 240px; }
+.extraSpellTop { flex-wrap: wrap; }
+
+
+/* Wizard deletion confirmation */
+.wizardDeleteDialog {
+  width: min(420px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  padding: 0;
+  border: 1px solid #9c7ba8;
+  border-radius: 10px;
+  background: #4b2b58;
+  color: #f2f2f2;
+  box-shadow: 0 12px 40px rgba(0,0,0,.35);
+  text-align: center;
+}
+.wizardDeleteDialog::backdrop { background: rgba(0,0,0,.4); }
+.wizardDeleteDialog h2 { font-size: 20px; padding: 24px 20px 12px; }
+.wizardDeleteActions { display: flex; justify-content: center; gap: 12px; padding: 8px 20px 24px; }
+.wizardDeleteActions button { min-width: 88px; background: #38213f; }
+.wizardDeleteActions button:hover { background: #60396e; }
+
+.bladeSectionLock { margin: 0 0 0 6px; vertical-align: middle; }
