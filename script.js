@@ -10,7 +10,6 @@ let savedMatchupSelections = {};
 let allWizardsMode = false;
 // Individual and group selections remain separate, including manual locks.
 let inactiveMatchupSelections = {};
-let allWizardTrapOwners = {};
 
 document.addEventListener("DOMContentLoaded", initializeCalculator);
 
@@ -33,7 +32,15 @@ function initializeCalculator() {
   const teamSelections = saved?.allWizardMatchupSelections || {};
   savedMatchupSelections = allWizardsMode ? teamSelections : individualSelections;
   inactiveMatchupSelections = allWizardsMode ? individualSelections : teamSelections;
-  allWizardTrapOwners = saved?.allWizardTrapOwners || {};
+  // Migrate old team-mode ownership locks; preserve explicitly bulk-locked traps.
+  if (saved?.allWizardTrapOwners !== undefined) {
+    const trapIds = new Set((saved.enemies || []).flatMap(enemy => (enemy.traps || []).map(trap => trap.id)));
+    for (const state of Object.values(teamSelections)) {
+      for (const id of trapIds) {
+        if (state[id] === "locked" && saved.allWizardTrapOwners[id] !== null) state[id] = false;
+      }
+    }
+  }
   calculationHasRun = Boolean(saved?.calculationHasRun);
 
   document.addEventListener("input", handleGlobalInput);
@@ -143,7 +150,6 @@ function saveCalculatorData() {
     allWizards: allWizardsMode,
     matchupSelections: allWizardsMode ? inactiveMatchupSelections : savedMatchupSelections,
     allWizardMatchupSelections: allWizardsMode ? savedMatchupSelections : inactiveMatchupSelections,
-    allWizardTrapOwners,
     calculationHasRun,
     bladeTemplatesCollapsed: document.getElementById("bladeTemplatePanel").classList.contains("templateCollapsed"),
     trapTemplatesCollapsed: document.getElementById("trapTemplatePanel").classList.contains("templateCollapsed")
@@ -184,35 +190,6 @@ function setAllWizardsMode(enabled) {
   saveCalculatorData();
 }
 
-// Set exactly one eligible owner per trap. null means manually locked for everyone.
-function trapOwnerFor(trap, spells, traps = []) {
-  const owner = allWizardTrapOwners[trap.id];
-  if (owner === null) return null;
-  const firstSpells = [...new Map(spells.map(spell => [spell.wizardId || spell.id, spells.find(item => (item.wizardId || item.id) === (spell.wizardId || spell.id))])).values()];
-  const index = Math.max(0, traps.findIndex(item => item.id === trap.id));
-  return spells.some(spell => spell.id === owner) ? owner : firstSpells[index % firstSpells.length]?.id;
-}
-
-function normalizeTeamTraps(spells, enemies) {
-  if (!allWizardsMode || !spells.length) return;
-  for (const enemy of enemies) {
-    for (const trap of enemy.traps) {
-      // Default ownership rotates through eligible wizards; explicit ownership
-      // follows the spell's stable ID when wizard cards are reordered.
-      if (allWizardTrapOwners[trap.id] != null &&
-          !spells.some(spell => spell.id === allWizardTrapOwners[trap.id])) {
-        delete allWizardTrapOwners[trap.id];
-      }
-      const owner = trapOwnerFor(trap, eligibleSpellsForEnemy(spells, enemy, enemies), enemy.traps);
-      for (const spell of spells) {
-        const key = matchupKey(spell, enemy);
-        const state = savedMatchupSelections[key] ||= {};
-        state[trap.id] = spell.id === owner ? state[trap.id] === true : "locked";
-      }
-    }
-  }
-}
-
 function setModifierChecks(checks, next) {
   checks.forEach(checkbox => {
     const state = savedMatchupSelections[checkbox.dataset.matchupKey] ||= {};
@@ -232,10 +209,7 @@ function lockAllAssignedModifiers(control) {
   const checks = [...modifier.querySelectorAll(".assignedCheck")];
   if (!checks.length) return;
   const isTrap = modifier.matches(".assignedTrap");
-  if (allWizardsMode && isTrap) {
-    allWizardTrapOwners[modifier.dataset.id] = null;
-  }
-  const unlock = isTrap && !allWizardsMode && checks.every(check => check.classList.contains("modifierLocked"));
+  const unlock = isTrap && checks.every(check => check.classList.contains("modifierLocked"));
   setModifierChecks(checks, unlock ? false : "locked");
   finishBulkModifierChange();
 }
@@ -291,27 +265,6 @@ function handleGlobalChange(event) {
     const id = checkbox.dataset.modifierId;
     const previous = state[id];
     const modifier = checkbox.closest(".modifierCard");
-    if (allWizardsMode && modifier.matches(".assignedTrap")) {
-      const spellId = key.split("::")[0];
-      const enemy = getEnemyData(modifier.closest(".enemyRow"));
-      const enemies = [...document.querySelectorAll(".enemyRow")].filter(row => row.querySelector(".enemyInclude").checked).map(getEnemyData);
-      const eligible = eligibleSpellsForEnemy(getCombatSpells(), enemy, enemies);
-      if (!eligible.some(spell => spell.id === spellId)) { paintAssignedCheckbox(checkbox, "locked"); return; }
-      const owner = trapOwnerFor({ id }, eligible, enemy.traps);
-      if (owner !== spellId) {
-        allWizardTrapOwners[id] = spellId;
-        state[id] = false;
-      } else if (previous === true) {
-        allWizardTrapOwners[id] = null;
-        state[id] = "locked";
-      } else {
-        state[id] = true;
-      }
-      if (calculationHasRun) renderAllMatchups(false);
-      else synchronizeAssignedCheckboxes();
-      saveCalculatorData();
-      return;
-    }
     const next = previous === true ? "locked" : previous === "locked" ? false : true;
     state[id] = next;
     paintAssignedCheckbox(checkbox, next);
@@ -753,9 +706,6 @@ function forgetSpells(ids) {
       if (ids.includes(key.split("::")[0])) delete selections[key];
     });
   }
-  Object.keys(allWizardTrapOwners).forEach(id => {
-    if (ids.includes(allWizardTrapOwners[id])) delete allWizardTrapOwners[id];
-  });
 }
 
 function reorderWizard(wizard, target, before) {
@@ -1402,7 +1352,6 @@ function synchronizeAssignedCheckboxes() {
   if (initializing) return;
   const spells = getCombatSpells();
   const enemies = [...document.querySelectorAll(".enemyRow")].filter(el => el.querySelector(".enemyInclude").checked).map(getEnemyData);
-  normalizeTeamTraps(spells, enemies);
   updatePriorityControls(spells);
   document.querySelectorAll(".assignedSelections").forEach(area => area.replaceChildren());
 
@@ -1475,7 +1424,6 @@ function renderAllMatchups(shouldOptimize) {
   const spells = getCombatSpells();
   const enemies = [...document.querySelectorAll(".enemyRow")].filter(el => el.querySelector(".enemyInclude").checked).map(getEnemyData);
 
-  normalizeTeamTraps(spells, enemies);
   if (!spells.length || !enemies.length) {
     synchronizeAssignedCheckboxes();
     appendEmpty(results, "Check Include on at least one wizard and one enemy to calculate damage.");
@@ -1613,10 +1561,8 @@ function chooseOrderedModifiers(spells, enemy, enemies = [enemy]) {
       pierceIds(primary).add(mod.id);
       return true;
     });
-    roundRobin(primaries.map(primary => enemy.traps.flatMap(trap => {
-      const owner = siblings(primary).find(spell => spell.id === trapOwnerFor(trap, active, enemy.traps));
-      return owner ? [{spell: owner, mod: trap}] : [];
-    })), ({spell, mod}) => {
+    roundRobin(primaries.map(primary => enemy.traps.flatMap(mod =>
+      siblings(primary).map(spell => ({spell, mod})))), ({spell, mod}) => {
       if (!needs(spell) || !available(spell, mod)) return false;
       selected.get(spell.id).add(mod.id);
       return true;
@@ -1639,13 +1585,9 @@ function chooseOrderedModifiers(spells, enemy, enemies = [enemy]) {
     }
   }
 
-  // Trap order remains left-to-right on each enemy. In team mode only the
-  // selected owner (one spell, and therefore one wizard) may use each trap.
+  // Trap order remains left-to-right on each enemy.
   for (const trap of enemy.traps) {
-    const eligible = allWizardsMode
-      ? spells.filter(spell => spell.id === trapOwnerFor(trap, active, enemy.traps))
-      : spells;
-    for (const spell of eligible) {
+    for (const spell of spells) {
       if (needs(spell) && available(spell, trap)) selected.get(spell.id).add(trap.id);
     }
   }
