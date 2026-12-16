@@ -1440,8 +1440,16 @@ function renderAllMatchups(shouldOptimize) {
   const pairs = allWizardsMode
     ? enemies.flatMap(enemy => eligibleSpellsForEnemy(spells, enemy, enemies).map(spell => [spell, enemy]))
     : spells.flatMap(spell => enemies.filter(enemy => eligibleSpellsForEnemy(spells, enemy, enemies).includes(spell)).map(enemy => [spell, enemy]));
-  for (const [spell, enemy] of pairs) {
-    if (allWizardsMode && spell === eligibleSpellsForEnemy(spells, enemy, enemies)[0] && !isPrioritySpell(spell, enemy)) {
+  // Keep priority results together, separated from ordinary results.
+  const priorityPairs = pairs.filter(([spell, enemy]) => isPrioritySpell(spell, enemy));
+  const ordinaryPairs = pairs.filter(([spell, enemy]) => !isPrioritySpell(spell, enemy));
+  for (const [index, [spell, enemy]] of [...priorityPairs, ...ordinaryPairs].entries()) {
+    if (priorityPairs.length && ordinaryPairs.length && index === priorityPairs.length) {
+      const separator = document.createElement("hr");
+      separator.className = "priorityResultsDivider";
+      results.appendChild(separator);
+    }
+    if (spell === eligibleSpellsForEnemy(spells, enemy, enemies)[0] && (isPrioritySpell(spell, enemy) ? eligibleSpellsForEnemy(spells, enemy, enemies).length > 1 : allWizardsMode)) {
       results.appendChild(createTeamSummary(enemy));
     }
     const card = document.createElement("article");
@@ -1511,19 +1519,15 @@ function chooseMinimumModifiers(wizard, enemy, previous = {}) {
 }
 
 
-// Each priority spell is its own full-health group; only the rest are pooled.
+// Priority spells share a full-health group; unreserved spells pool only in team mode.
 // Pierce belongs to the wizard and affects all of that wizard's enabled spells.
 // Stop each group once it reaches the enemy's health. Team mode rotates
 // through wizards, one modifier per pass, retaining each wizard's card order.
 function chooseOrderedModifiers(spells, enemy, enemies = [enemy]) {
   const selected = new Map(spells.map(spell => [spell.id, new Set()]));
   const active = eligibleSpellsForEnemy(spells, enemy, enemies);
-  const groups = [];
-  const pooled = allWizardsMode ? active.filter(spell => !isPrioritySpell(spell, enemy)) : [];
-  if (pooled.length) groups.push(pooled);
-  for (const spell of active) {
-    if (!allWizardsMode || isPrioritySpell(spell, enemy)) groups.push([spell]);
-  }
+  const priority = active.filter(spell => isPrioritySpell(spell, enemy));
+  const groups = priority.length ? [priority] : allWizardsMode ? [active] : active.map(spell => [spell]);
   const groupFor = new Map(groups.flatMap(group => group.map(spell => [spell.id, group])));
   const pierceIds = spell => selected.get(spell.wizardId || spell.id);
   const combinedIds = spell => new Set([
@@ -1536,7 +1540,7 @@ function chooseOrderedModifiers(spells, enemy, enemies = [enemy]) {
   const available = (spell, mod, shared = false) =>
     savedMatchupSelections[shared ? sharedPierceKey(spell, enemy) : matchupKey(spell, enemy)]?.[mod.id] !== "locked";
 
-  if (allWizardsMode) {
+  if (allWizardsMode || priority.length > 1) {
     // Each pass takes at most one available modifier per wizard, in visual order.
     const roundRobin = (queues, apply) => {
       while (queues.some(queue => queue.length)) {
@@ -1608,13 +1612,12 @@ function createTeamSummary(enemy) {
 }
 
 function refreshTeamSummaries() {
-  if (!allWizardsMode) return;
   const spells = getCombatSpells();
   const enemies = [...document.querySelectorAll(".enemyRow")].map(getEnemyData);
   document.querySelectorAll(".teamSummary").forEach(card => {
     const enemy = enemies.find(item => item.id === card.dataset.enemyId);
     if (!enemy) return;
-    const pooled = eligibleSpellsForEnemy(spells, enemy, enemies.filter(item => item.element.querySelector(".enemyInclude").checked)).filter(spell => !isPrioritySpell(spell, enemy));
+    const pooled = eligibleSpellsForEnemy(spells, enemy, enemies.filter(item => item.element.querySelector(".enemyInclude").checked));
     let total = 0, blades = 0, traps = 0;
     const pierce = new Set();
     for (const spell of pooled) {
@@ -1624,10 +1627,10 @@ function refreshTeamSummaries() {
       spell.pierceModifiers.filter(item => ids.has(item.id)).forEach(item => pierce.add(item.id));
       traps += enemy.traps.filter(item => ids.has(item.id)).length;
     }
-    card.querySelector(".matchupTitle").textContent = `All Wizards vs. ${enemy.name}`;
+    card.querySelector(".matchupTitle").textContent = `${pooled.some(spell => isPrioritySpell(spell, enemy)) ? "Priority Group" : "All Wizards"} vs. ${enemy.name}`;
     const priorities = spells.filter(spell => isPrioritySpell(spell, enemy)).length;
     card.querySelector(".matchupSubtitle").textContent =
-      `${pooled.length} pooled spell${pooled.length === 1 ? "" : "s"} · Enemy health ${formatNumber(enemy.health)}${priorities ? ` · ${priorities} priority spell${priorities === 1 ? "" : "s"} calculated separately` : ""}`;
+      `${pooled.length} pooled spell${pooled.length === 1 ? "" : "s"} · Enemy health ${formatNumber(enemy.health)}${priorities ? ` · ${priorities} priority spell${priorities === 1 ? "" : "s"}` : ""}`;
     card.querySelector(".teamDamage").textContent = `Combined damage: ${formatNumber(total)}`;
     const status = card.querySelector(".winStatus");
     const wins = total >= enemy.health;
@@ -1674,7 +1677,7 @@ function updateMatchupCard(card) {
   const totalDamage = finalDamage + dotDamage;
   const status = card.querySelector(".winStatus");
   const wins = totalDamage >= enemy.health;
-  if (allWizardsMode && !priority) {
+  if ((allWizardsMode && !priority) || (priority && getCombatSpells().filter(spell => isPrioritySpell(spell, enemy)).length > 1)) {
     const fraction = enemy.health > 0 ? totalDamage / enemy.health * 100 : 0;
     status.textContent = `Contributes ${formatNumber(totalDamage)} damage${enemy.health > 0 ? ` (${formatNumber(fraction)}% of enemy health)` : ""}`;
     status.classList.remove("win", "lose");

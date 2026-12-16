@@ -597,3 +597,6 @@ body.calculatorHelpOpen { overflow:hidden; }
 /* Copy drag handle: uses existing bottom card space. */
 .copyModifierHandle { position:absolute; right:3px; bottom:2px; font-size:14px; line-height:16px; color:#e7b5ff; cursor:grab; touch-action:none; user-select:none; }
 .copyModifierHandle:active { cursor:grabbing; }
+
+/* Separate priority calculations from ordinary matchups. */
+.priorityResultsDivider { grid-column: 1 / -1; width: 100%; box-sizing: border-box; border: 0; border-top: 2px solid #9b7ca5; margin: 8px 0; }
