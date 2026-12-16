@@ -208,8 +208,7 @@ function lockAllAssignedModifiers(control) {
   const modifier = control.closest(".modifierCard");
   const checks = [...modifier.querySelectorAll(".assignedCheck")];
   if (!checks.length) return;
-  const isTrap = modifier.matches(".assignedTrap");
-  const unlock = isTrap && checks.every(check => check.classList.contains("modifierLocked"));
+  const unlock = checks.every(check => check.classList.contains("modifierLocked"));
   setModifierChecks(checks, unlock ? false : "locked");
   finishBulkModifierChange();
 }
@@ -827,7 +826,7 @@ function createAssignedModifier(type, data = {}) {
     lockAll.textContent = "−";
     lockAll.addEventListener("click", () => lockAllAssignedModifiers(lockAll));
     lockAll.className = "lockAllModifiers";
-    lockAll.title = "Disable all matchup checkboxes on this card";
+    lockAll.title = "Disable all matchup checkboxes; click again when all are locked to make them available";
     lockAll.setAttribute("aria-label", lockAll.title);
     percentField.appendChild(lockAll);
   }
