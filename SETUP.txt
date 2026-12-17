@@ -1,0 +1,59 @@
+WIZARD101 CALCULATOR — MULTIPLAYER SETUP
+
+1. Open Firebase console > wizard101-calc > Realtime Database > Rules.
+   Copy the ENTIRE contents of database.rules.json into the rules editor and
+   click Publish. Do not use open/public test rules. These rules are for this
+   project's calculator database; if you use the database for other apps,
+   integrate the rules rather than replacing those apps' rules.
+
+2. In Authentication > Sign-in method, enable Anonymous.
+   If Firebase reports an unauthorized domain, add your GitHub Pages hostname
+   (e.g. yourusername.github.io) in Authentication > Settings > Authorized
+   domains. The supplied Firebase web config is already in room-sync.js.
+   No Firebase Hosting or Node.js server is necessary.
+
+3. Upload index.html, style.css, script.js and room-sync.js together to the
+   same GitHub Pages folder, replacing the old three files. Do not upload
+   database.rules.json as a substitute for publishing it in the Firebase
+   console. SETUP.txt is just these instructions.
+
+4. Once GitHub Pages has deployed the files, refresh the page. Solo mode uses
+   the same localStorage key as before. Make a backup of your solo data before
+   the upgrade if it is important to you.
+
+5. Type a display name, click Create Room and copy the invite code to your
+   friend. A newly created room starts as a copy of your current calculator.
+   They type their own display name, paste the code and click Join Room.
+   The room saves online; you can rejoin using the same code. Copy Invite
+   copies a randomly generated 32-character code, not a public room listing.
+   Anyone with the code can join, so share it privately. There is no kicking
+   or invite revocation in this version; create a new room if you need to
+   change access. Display names are not verified identities.
+
+6. Test with two separate browsers/devices (or an ordinary and private window):
+   - Edit a wizard's name/damage in one and an enemy's health in the other.
+   - Drop modifiers, check/uncheck/lock cards, add spells and click Calculate.
+   - Changes should appear on the other device.
+   - Close and rejoin; check that the state persists.
+   - Leave Room returns to your independent solo save. Save Room to Solo
+     explicitly replaces that solo copy, after confirmation.
+   - Two people editing the exact same field can overwrite one another;
+     the last committed change wins. Different record/field edits merge.
+     Simultaneous reorder edits can also resolve to one combined order.
+   - Offline edits in a room are queued in the open tab. Wait for "saved online"
+     before closing; the browser can lose queued edits if closed offline.
+     Retry Sync is shown if a write fails.
+
+The calculator downloads the Firebase SDK from the official CDN only when
+you create/join a room. Anonymous auth, membership rules, connection status
+and on-disconnect presence depend on the Firebase backend. Calculator math
+is unchanged. The local merge engine was regression-tested with synthetic
+concurrent operations; a deployed Firebase/backend and two-browser test
+still needs to be performed after publishing rules.
+
+Wizard and enemy minimize states are local preferences, saved per room in
+this browser. They do not sync to other players; all calculation fields and
+spell Include checkboxes continue to sync. Existing rooms ignore old shared
+collapse flags. New participants see expanded cards unless they have local
+preferences. Refresh all players to the new version. No new database rules
+are required if the persistent multiplayer version is already installed.

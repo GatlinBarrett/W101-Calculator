@@ -1,0 +1,40 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "$room": {
+        ".read": "auth != null && data.child('members').child(auth.uid).val() === true",
+        ".write": "auth != null && !data.exists() && $room.matches(/^[a-f0-9]{32}$/) && newData.child('owner').val() === auth.uid && newData.child('members').child(auth.uid).val() === true",
+        ".validate": "newData.hasChildren(['owner', 'members', 'state'])",
+        "owner": {
+          ".validate": "newData.isString() && (!data.exists() || newData.val() === data.val())"
+        },
+        "members": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid && root.child('rooms').child($room).child('owner').exists() && newData.val() === true",
+            ".validate": "newData.val() === true"
+          }
+        },
+        "state": {
+          ".write": "auth != null && root.child('rooms').child($room).child('members').child(auth.uid).val() === true && newData.exists() && newData.child('rev').val() === data.child('rev').val() + 1",
+          ".validate": "newData.hasChildren(['rev', 'data']) && newData.child('rev').isNumber() && newData.child('rev').val() >= 0 && newData.child('data').child('__type').val() === 'object' && newData.child('data').child('wizards').child('__type').val() === 'list'",
+          "rev": {
+            ".validate": "newData.isNumber() && newData.val() >= 0"
+          }
+        },
+        "presence": {
+          "$uid": {
+            "$connection": {
+              ".write": "auth != null && auth.uid === $uid && root.child('rooms').child($room).child('members').child(auth.uid).val() === true",
+              ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 40"
+            }
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    }
+  }
+}

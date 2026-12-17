@@ -101,6 +101,41 @@
   function remember(key,value) { try { localStorage.setItem(key,value); } catch {} }
   function recall(key) { try { return localStorage.getItem(key) || ""; } catch { return ""; } }
 
+
+  // Only wizard/enemy visual collapse flags are private to this browser.
+  // Spell Include is calculation data, not a visual preference, and remains shared.
+  const LAYOUT_PREFIX = "w101RoomLayout_v1:";
+  function withoutLocalLayout(data) {
+    const shared = {...data};
+    for (const key of ["wizards","enemies"]) {
+      if (Array.isArray(data[key])) shared[key] = data[key].map(({collapsed, ...record}) => record);
+    }
+    return shared;
+  }
+  function captureLayout(data) {
+    return Object.fromEntries(["wizards","enemies"].map(key=>[
+      key, (data[key] || []).filter(record=>record.collapsed === true).map(record=>record.id)
+    ]));
+  }
+  function withLocalLayout(data, layout) {
+    const result = {...data};
+    for (const key of ["wizards","enemies"]) {
+      const ids = new Set(Array.isArray(layout?.[key]) ? layout[key] : []);
+      if (Array.isArray(data[key])) result[key] = data[key].map(record=>({...record,collapsed:ids.has(record.id)}));
+    }
+    return result;
+  }
+  function sharedEncode(data) { return encode(withoutLocalLayout(data)); }
+  function sharedTree(tree) { return sharedEncode(decode(tree)); }
+  function readLayout(code) {
+    try { return JSON.parse(recall(LAYOUT_PREFIX+code)) || {}; } catch { return {}; }
+  }
+  function rememberLayout(s, layout) {
+    if (JSON.stringify(s.layout) === JSON.stringify(layout)) return;
+    s.layout = layout;
+    remember(LAYOUT_PREFIX+s.code, JSON.stringify(layout));
+  }
+
   let sdkPromise, db, auth, f, session = null, busy = false;
   function message(text="") { $("roomMessage").textContent = text; }
   function showStatus() {
@@ -157,8 +192,11 @@
       const root = f.ref(db,"rooms/"+code);
       const stateRef = f.child(root,"state");
       let snapshot;
+      let layout = readLayout(code);
       if (create) {
-        const data = encode(collectCalculatorData());
+        const localData = collectCalculatorData();
+        layout = captureLayout(localData);
+        const data = sharedEncode(localData);
         await f.set(root,{owner:uid,members:{[uid]:true},state:{rev:0,data}});
         snapshot = {rev:0,data};
       } else {
@@ -170,11 +208,13 @@
       }
       const data = decode(snapshot.data);
       if (!Array.isArray(data.wizards)) throw Error("Room data is invalid.");
-      const s = {code,uid,name,root,stateRef,remote:{rev:snapshot.rev,data:canonical(snapshot.data)},
+      const s = {code,uid,name,root,stateRef,remote:{rev:snapshot.rev,data:sharedTree(snapshot.data)},
+        layout,
         view:null,pending:[],flight:null,connected:false,failed:false,unsubs:[],timer:null,renderTimer:null,presence:null};
       session = s;
-      applyCalculatorData(data);
-      s.view = encode(collectCalculatorData());
+      applyCalculatorData(withLocalLayout(data,s.layout));
+      s.view = sharedEncode(collectCalculatorData());
+      remember(LAYOUT_PREFIX+code,JSON.stringify(s.layout));
       $("activeCode").value = code;
       $("joinCode").value = code;
       remember(LAST_ROOM,code);
@@ -188,7 +228,7 @@
     if (session !== s || !value?.data || !Number.isInteger(value.rev)) return;
     if (value.rev < s.remote.rev) return;
     try {
-      const data = canonical(value.data);
+      const data = sharedTree(value.data);
       if (!Array.isArray(decode(data).wizards)) throw Error("Invalid room data.");
       s.remote = {rev:value.rev,data};
       requestRender(s);
@@ -218,7 +258,8 @@
   function save(data) {
     const s = session;
     if (!s) return false;
-    const next = encode(data);
+    rememberLayout(s,captureLayout(data));
+    const next = sharedEncode(data);
     if (!s.view) { s.view=next; return true; }
     const changes = diff(s.view,next);
     s.view = next;
@@ -237,7 +278,7 @@
     try {
       const result=await f.runTransaction(s.stateRef,current=>{
         if (!current?.data || !Number.isInteger(current.rev)) return;
-        return {rev:current.rev+1,data:canonical(applyOps(canonical(current.data),batch))};
+        return {rev:current.rev+1,data:sharedTree(applyOps(sharedTree(current.data),batch))};
       },{applyLocally:false});
       if (!result.committed) throw Error("Room update was not committed.");
       if (session!==s) return;
@@ -284,8 +325,8 @@
       if(same(s.view,merged)) return;
       const token=focusToken();
       try{
-        applyCalculatorData(decode(merged));
-        s.view=encode(collectCalculatorData());
+        applyCalculatorData(withLocalLayout(decode(merged),s.layout));
+        s.view=sharedEncode(collectCalculatorData());
         restoreFocus(token);
       }catch(error){ message("Could not display room update: "+error.message); }
     },100);
@@ -336,5 +377,5 @@
     showStatus();
   });
   // Pure helpers for local regression tests, not exposed to the webpage.
-  if (typeof module !== "undefined" && module.exports) module.exports={encode,decode,diff,applyOps,canonical};
+  if (typeof module !== "undefined" && module.exports) module.exports={encode,decode,diff,applyOps,canonical,sharedEncode,sharedTree,captureLayout,withLocalLayout};
 })();
