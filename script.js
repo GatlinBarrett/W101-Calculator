@@ -16,7 +16,30 @@ document.addEventListener("DOMContentLoaded", initializeCalculator);
 function initializeCalculator() {
   const saved = readSavedData();
 
-  if (saved?.wizards?.length) saved.wizards.forEach(addWizard);
+  applyCalculatorData(saved);
+
+  document.addEventListener("input", handleGlobalInput);
+  document.addEventListener("change", handleGlobalChange);
+  document.addEventListener("dragstart", handleDragStart);
+  document.addEventListener("dragend", handleDragEnd);
+  document.addEventListener("dragover", handleDragOver);
+  document.addEventListener("dragleave", handleDragLeave);
+  document.addEventListener("drop", handleDrop);
+  document.addEventListener("pointerdown", handleMobilePointerDown);
+  document.addEventListener("pointermove", handleMobilePointerMove, { passive: false });
+  document.addEventListener("pointerup", handleMobilePointerUp);
+  document.addEventListener("pointercancel", cancelMobilePointerDrag);
+
+  saveCalculatorData();
+}
+
+function applyCalculatorData(saved) {
+  initializing = true;
+  try {
+    for (const id of ["wizardList", "bladeList", "trapList", "enemyList", "results"]) {
+      document.getElementById(id).replaceChildren();
+    }
+  if (Array.isArray(saved?.wizards)) saved.wizards.forEach(addWizard);
   else addWizard();
 
   (saved?.bladeTemplates || []).forEach(newBlade);
@@ -43,22 +66,12 @@ function initializeCalculator() {
   }
   calculationHasRun = Boolean(saved?.calculationHasRun);
 
-  document.addEventListener("input", handleGlobalInput);
-  document.addEventListener("change", handleGlobalChange);
-  document.addEventListener("dragstart", handleDragStart);
-  document.addEventListener("dragend", handleDragEnd);
-  document.addEventListener("dragover", handleDragOver);
-  document.addEventListener("dragleave", handleDragLeave);
-  document.addEventListener("drop", handleDrop);
-  document.addEventListener("pointerdown", handleMobilePointerDown);
-  document.addEventListener("pointermove", handleMobilePointerMove, { passive: false });
-  document.addEventListener("pointerup", handleMobilePointerUp);
-  document.addEventListener("pointercancel", cancelMobilePointerDrag);
-
-  initializing = false;
+  } finally {
+    initializing = false;
+  }
   if (calculationHasRun) renderAllMatchups(false);
   else synchronizeAssignedCheckboxes();
-  saveCalculatorData();
+  document.querySelectorAll(".newWizard").forEach(updateEffectivePierce);
 }
 
 function readSavedData() {
@@ -86,10 +99,8 @@ function formatPercent(value) {
   return `${n > 0 ? "+" : ""}${n}%`;
 }
 
-function saveCalculatorData() {
-  document.querySelectorAll(".newWizard").forEach(updateEffectivePierce);
-  if (initializing) return;
-  const data = {
+function collectCalculatorData() {
+  return {
     wizards: [...document.querySelectorAll(".newWizard")].map(wizard => ({
       id: wizard.dataset.id,
       name: wizard.querySelector(".wizardName").value,
@@ -136,6 +147,7 @@ function saveCalculatorData() {
       health: row.querySelector(".healthInput").value,
       prioritySpellIds: [...(row.prioritySpellIds || [])],
       resistances: [...row.querySelectorAll(".resistanceEntry")].map(entry => ({
+        id: entry.dataset.id,
         schools: selectedResistanceSchools(entry),
         percent: entry.querySelector(".resistInput").value
       })),
@@ -153,6 +165,13 @@ function saveCalculatorData() {
     trapTemplatesCollapsed: document.getElementById("trapTemplatePanel").classList.contains("templateCollapsed")
   };
 
+}
+
+function saveCalculatorData() {
+  if (initializing) return;
+  document.querySelectorAll(".newWizard").forEach(updateEffectivePierce);
+  const data = collectCalculatorData();
+  if (window.calculatorMultiplayer?.save(data)) return;
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); }
   catch (error) { console.warn("Could not save calculator data.", error); }
 }
@@ -349,6 +368,7 @@ function normalizeResistanceEntries(entries) {
 function addResistanceEntry(container, data = {}) {
   const entry = document.createElement("div");
   entry.className = "resistanceEntry";
+  entry.dataset.id = data.id || createId("resistance");
 
   const selector = document.createElement("details");
   selector.className = "resistanceSchoolPicker";
@@ -972,7 +992,9 @@ function addEnemy(data = {}) {
   const existingResistances = Array.isArray(data.resistances)
     ? data.resistances
     : [{ school: "All Schools", percent: data.resist ?? 0 }];
-  normalizeResistanceEntries(existingResistances).forEach(item => addResistanceEntry(resistanceList, item));
+  // Modern saves retain distinct rows and stable IDs for collaboration.
+  const rows = existingResistances.every(item => item.id) ? existingResistances : normalizeResistanceEntries(existingResistances);
+  rows.forEach(item => addResistanceEntry(resistanceList, item));
   const priority = document.createElement("div");
   priority.className = "priorityBlock";
   priority.hidden = true;
@@ -1750,6 +1772,10 @@ function updateMatchupCard(card) {
 }
 
 function clearSavedData() {
+  if (window.calculatorMultiplayer?.inRoom()) {
+    alert("Leave the shared room before clearing your solo save.");
+    return;
+  }
   if (!window.confirm("Clear all saved wizards, enemies, blades, traps, and selections?")) return;
   localStorage.removeItem(STORAGE_KEY);
   window.location.reload();

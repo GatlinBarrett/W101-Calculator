@@ -609,3 +609,20 @@ body.calculatorHelpOpen { overflow:hidden; }
 
 /* Hide Spell 1’s assigned modifiers when it is collapsed. */
 .primarySpellCollapsed > .wizardBody > .wizardModifierLayout { display: none !important; }
+
+/* Multiplayer controls adopt the existing compact purple calculator style. */
+.multiplayerPanel { padding: 12px; margin-bottom: 12px; }
+.multiplayerHeading { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin-bottom:8px; }
+.multiplayerHeading h2 { font-size:18px; }
+#roomStatus { font-size:12px; color:#d4c2dc; }
+#roomStatus[data-connected="true"] { color:#8df0ae; }
+.roomControls { display:flex; flex-wrap:wrap; align-items:center; gap:7px; }
+.roomControls[hidden] { display:none!important; }
+.roomControls input { font-size:13px; }
+.roomNameLabel { display:flex; align-items:center; gap:6px; font-size:12px; }
+#roomName { width:140px; }
+#joinCode,#activeCode { width: min(285px,100%); font-family:monospace; }
+#roomPlayers { font-size:12px; color:#d0bfd6; overflow-wrap:anywhere; }
+#roomMessage { margin:7px 0 0; font-size:12px; color:#f5cbd5; overflow-wrap:anywhere; }
+#roomMessage:empty { display:none; }
+.roomControls button:disabled { opacity:.5; cursor:not-allowed; }

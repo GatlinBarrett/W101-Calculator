@@ -6,6 +6,7 @@
   <title>Wizard101 Calculator</title>
   <link rel="stylesheet" href="style.css">
   <script src="script.js" defer></script>
+  <script src="room-sync.js" defer></script>
 </head>
 <body>
   <header>
@@ -13,6 +14,26 @@
     <p class="subtitle">Build wizards, enemies, blades, and traps, then find the smallest winning modifier combination!</p>
   </header>
   <main class="calculatorContainer">
+    <section class="section multiplayerPanel" aria-label="Multiplayer">
+      <div class="multiplayerHeading">
+        <h2>Multiplayer</h2><span id="roomStatus" role="status" aria-live="polite">Solo mode · saved on this device</span>
+      </div>
+      <div id="roomLobby" class="roomControls">
+        <label class="roomNameLabel">Display name <input id="roomName" type="text" maxlength="40" placeholder="Your name" autocomplete="nickname"></label>
+        <button type="button" id="createRoom">Create Room</button>
+        <input type="text" id="joinCode" aria-label="Room invite code" placeholder="Paste invite code" autocomplete="off" spellcheck="false">
+        <button type="button" id="joinRoom">Join Room</button>
+      </div>
+      <div id="roomActive" class="roomControls" hidden>
+        <input type="text" id="activeCode" aria-label="Your room invite code" readonly>
+        <button type="button" id="copyRoom">Copy Invite</button>
+        <span id="roomPlayers" aria-live="polite"></span>
+        <button type="button" id="saveRoomSolo">Save Room to Solo</button>
+        <button type="button" id="retryRoomSync">Retry Sync</button>
+        <button type="button" id="leaveRoom">Leave Room</button>
+      </div>
+      <p id="roomMessage" role="status" aria-live="polite"></p>
+    </section>
     <section class="section">
       <div class="sectionHeading wizardSectionHeading"><h2>Wizards</h2><label class="includeToggle allWizardsToggle" title="Combine included wizards against each enemy"><input type="checkbox" id="allWizards">All Wizards</label><button type="button" onclick="addWizard()">New Wizard</button></div>
       <div id="wizardList" class="wizardList"></div>
@@ -42,7 +63,7 @@
     <section class="section">
       <div class="calculateBar">
         <button type="button" class="calculateButton" onclick="calculateDamage()">Calculate Minimum Modifiers</button>
-        <button type="button" class="secondaryButton" onclick="clearSavedData()">Clear Saved Calculator Data</button>
+        <button type="button" id="clearSavedCalculatorData" class="secondaryButton" onclick="clearSavedData()">Clear Saved Calculator Data</button>
       </div>
       <p class="helpText">Calculate uses assigned pierce, then traps, then blades, stopping when the target can be defeated. In All Wizards mode, each modifier category rotates through wizards from top to bottom, one available modifier per wizard per pass. Priority spells are reserved for their assigned enemies and combine to target full enemy health together, rotating through priority wizards from top to bottom in either mode. Only unreserved spells combine damage against enemies without priority assignments. Each assigned trap can benefit multiple spells independently. Toggle matchup checkboxes afterward to update damage immediately.</p>
       <div id="results" class="results"></div>
