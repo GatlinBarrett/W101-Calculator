@@ -105,11 +105,7 @@ function saveCalculatorData() {
       pierce: wizard.querySelector(".pierceInput").value,
       dotEnabled: wizard.querySelector(".dotEnabled").checked,
       dotDamage: wizard.querySelector("input.dotDamageInput").value,
-      pierceModifiers: [...wizard.querySelectorAll(".assignedPierce")].map(card => ({
-        id: card.dataset.id, sourceId: card.dataset.sourceId,
-        percent: card.querySelector(".modifierPercent").value,
-        name: card.querySelector(".assignedModifierName").value
-      })),
+      pierceModifiers: serializePierce(wizard.querySelector(":scope > .wizardBody > .wizardModifierLayout .pierceDropZone")),
       blades: serializeBlades(wizard.querySelector(".wizardBladePanel .bladeDropZone")),
       extraSpells: [...wizard.querySelectorAll(".extraSpell")].map(spell => ({
         id: spell.dataset.id,
@@ -120,6 +116,7 @@ function saveCalculatorData() {
         enchant: spell.querySelector(".enchantInput").value,
         dotEnabled: spell.querySelector(".dotEnabled").checked,
         dotDamage: spell.querySelector("input.dotDamageInput").value,
+        pierceModifiers: serializePierce(spell.querySelector(".pierceDropZone")),
         blades: serializeBlades(spell.querySelector(".bladeDropZone"))
       }))
     })),
@@ -545,21 +542,7 @@ function addWizard(data = {}) {
   const bladePanel = document.createElement("div");
   bladePanel.className = "wizardBladePanel";
   bladePanel.append(heading, zone);
-  const piercePanel = document.createElement("div");
-  piercePanel.className = "wizardPiercePanel";
-  const pierceHeading = document.createElement("h3");
-  pierceHeading.textContent = "Assigned Pierce";
-  const pierceZone = document.createElement("div");
-  pierceZone.className = "pierceDropZone";
-  const pierceHint = document.createElement("span");
-  pierceHint.className = "dropLabel dropHint";
-  pierceHint.textContent = "Drop blade template";
-  pierceZone.append(pierceHint);
-  (data.pierceModifiers || []).forEach(item => pierceZone.append(createAssignedModifier("pierce", item)));
-  updateDropHint(pierceZone);
-  const effective = document.createElement("span");
-  effective.className = "effectivePierce";
-  piercePanel.append(pierceHeading, pierceZone, effective);
+  const piercePanel = createPiercePanel(data.pierceModifiers);
   layout.append(bladePanel, piercePanel);
   const extraSpells = document.createElement("div");
   extraSpells.className = "extraSpellList";
@@ -604,6 +587,33 @@ function addWizard(data = {}) {
   setWizardMinimized(wizard, Boolean(data.collapsed));
   renumberWizards();
   refreshStructure(allWizardsMode);
+}
+
+function createPiercePanel(modifiers = []) {
+  const piercePanel = document.createElement("div");
+  piercePanel.className = "wizardPiercePanel";
+  const pierceHeading = document.createElement("h3");
+  pierceHeading.textContent = "Assigned Pierce";
+  const pierceZone = document.createElement("div");
+  pierceZone.className = "pierceDropZone";
+  const pierceHint = document.createElement("span");
+  pierceHint.className = "dropLabel dropHint";
+  pierceHint.textContent = "Drop blade template";
+  pierceZone.append(pierceHint);
+  (modifiers || []).forEach(item => pierceZone.append(createAssignedModifier("pierce", item)));
+  updateDropHint(pierceZone);
+  const effective = document.createElement("span");
+  effective.className = "effectivePierce";
+  piercePanel.append(pierceHeading, pierceZone, effective);
+  return piercePanel;
+}
+
+function serializePierce(zone) {
+  return [...zone.querySelectorAll(".assignedPierce")].map(card => ({
+    id: card.dataset.id, sourceId: card.dataset.sourceId,
+    percent: card.querySelector(".modifierPercent").value,
+    name: card.querySelector(".assignedModifierName").value
+  }));
 }
 
 function serializeBlades(zone) {
@@ -692,7 +702,13 @@ function addExtraSpell(wizard, data = {}, restoring = false) {
   zone.appendChild(hint);
   (data.blades || []).forEach(blade => zone.appendChild(createAssignedModifier("blade", blade)));
   updateDropHint(zone);
-  body.append(inputs, dotControls, heading, zone);
+  const layout = document.createElement("div");
+  layout.className = "wizardModifierLayout";
+  const bladePanel = document.createElement("div");
+  bladePanel.className = "wizardBladePanel";
+  bladePanel.append(heading, zone);
+  layout.append(bladePanel, createPiercePanel(data.pierceModifiers));
+  body.append(inputs, dotControls, layout);
   spell.append(top, body);
   wizard.querySelector(".extraSpellList").appendChild(spell);
   setExtraSpellIncluded(spell, include.checked);
@@ -1184,16 +1200,30 @@ function updateDropHint(zone) {
 function effectivePierce(wizard, selectedIds) {
   return wizard.pierce + (wizard.pierceModifiers || []).filter(item => selectedIds.has(item.id)).reduce((sum, item) => sum + item.percent, 0);
 }
+function readPierceModifiers(zone) {
+  return [...zone.querySelectorAll(".assignedPierce")].map(card => ({
+    id: card.dataset.id, percent: numeric(card.querySelector(".modifierPercent").value)
+  }));
+}
+
 function updateEffectivePierce(element) {
-  const label = element?.querySelector(".effectivePierce");
-  if (!label) return;
-  const wizard = getWizardData(element);
+  const basePierce = numeric(element.querySelector(".pierceInput").value);
   const enemies = [...document.querySelectorAll(".enemyRow")].filter(el => el.querySelector(".enemyInclude").checked).map(getEnemyData);
-  label.textContent = enemies.length ? enemies.map((enemy, i) => {
-    const state = savedMatchupSelections[`${wizard.id}::${enemy.id}`] || {};
-    const ids = new Set(Object.keys(state).filter(id => state[id] === true));
-    return `E${i + 1}: ${formatNumber(effectivePierce(wizard, ids))}%`;
-  }).join(" · ") : `Base pierce: ${formatNumber(wizard.pierce)}%`;
+  const scopes = [
+    { id: element.dataset.id, panel: element.querySelector(":scope > .wizardBody > .wizardModifierLayout .wizardPiercePanel") },
+    ...[...element.querySelectorAll(".extraSpell")].map(spell => ({
+      id: spell.dataset.id, panel: spell.querySelector(".wizardPiercePanel")
+    }))
+  ];
+  for (const {id, panel} of scopes) {
+    const label = panel.querySelector(".effectivePierce");
+    const spell = { id, pierce: basePierce, pierceModifiers: readPierceModifiers(panel.querySelector(".pierceDropZone")) };
+    label.textContent = enemies.length ? enemies.map((enemy, i) => {
+      const state = savedMatchupSelections[matchupKey(spell, enemy)] || {};
+      const ids = new Set(Object.keys(state).filter(id => state[id] === true));
+      return `E${i + 1}: ${formatNumber(effectivePierce(spell, ids))}%`;
+    }).join(" · ") : `Base pierce: ${formatNumber(basePierce)}%`;
+  }
 }
 function getWizardData(element) {
   const index = [...document.querySelectorAll(".newWizard")].indexOf(element);
@@ -1206,9 +1236,8 @@ function getWizardData(element) {
     enchant: numeric(element.querySelector(".enchantInput").value),
     percentMod: numeric(element.querySelector(".damagePercentInput").value),
     pierce: numeric(element.querySelector(".pierceInput").value),
-    pierceModifiers: [...element.querySelectorAll(".assignedPierce")].map(card => ({
-      id: card.dataset.id, percent: numeric(card.querySelector(".modifierPercent").value)
-    })),
+    pierceZone: element.querySelector(":scope > .wizardBody > .wizardModifierLayout .pierceDropZone"),
+    pierceModifiers: readPierceModifiers(element.querySelector(":scope > .wizardBody > .wizardModifierLayout .pierceDropZone")),
     dotEnabled: element.querySelector(".dotEnabled").checked,
     dotDamage: numeric(element.querySelector("input.dotDamageInput").value),
     blades: [...element.querySelector(".wizardBladePanel .bladeDropZone").querySelectorAll(".assignedBlade")].map(card => ({
@@ -1236,6 +1265,8 @@ function getCombatSpells() {
         ...wizard, id: spell.dataset.id, wizardId: wizard.id, wizardName: wizard.name,
         spellIndex: i + 1, name: `${wizard.name} · ${spell.querySelector(".spellNameInput").value.trim() || `Spell ${i + 2}`}`,
         hasExtraSpells: true, bladeZone: spell.querySelector(".bladeDropZone"),
+        pierceZone: spell.querySelector(".pierceDropZone"),
+        pierceModifiers: readPierceModifiers(spell.querySelector(".pierceDropZone")),
         included: spell.querySelector(".extraSpellInclude").checked,
         spellDamage: numeric(spell.querySelector(".spellDamageInput").value),
         pips: numeric(spell.querySelector(".pipAmountInput").value, 1),
@@ -1250,7 +1281,7 @@ function getCombatSpells() {
     });
 }
 
-// The first enabled spell represents a wizard for shared modifiers and turn order.
+// The first enabled spell represents a wizard for round-robin turn order.
 function wizardRepresentatives(spells) {
   const seen = new Set();
   return spells.filter(spell => {
@@ -1263,10 +1294,6 @@ function wizardRepresentatives(spells) {
 
 function matchupKey(spell, enemy) {
   return `${spell.id}::${enemy.id}`;
-}
-
-function sharedPierceKey(spell, enemy) {
-  return `${spell.wizardId || spell.id}::${enemy.id}`;
 }
 
 function isPrioritySpell(spell, enemy) {
@@ -1282,11 +1309,10 @@ function eligibleSpellsForEnemy(spells, enemy, enemies) {
 
 function selectedIdsForSpell(spell, enemy) {
   const state = savedMatchupSelections[matchupKey(spell, enemy)] || {};
-  const pierceState = savedMatchupSelections[sharedPierceKey(spell, enemy)] || {};
   return new Set([
     ...spell.blades.filter(item => state[item.id] === true).map(item => item.id),
     ...enemy.traps.filter(item => state[item.id] === true).map(item => item.id),
-    ...spell.pierceModifiers.filter(item => pierceState[item.id] === true).map(item => item.id)
+    ...spell.pierceModifiers.filter(item => state[item.id] === true).map(item => item.id)
   ]);
 }
 
@@ -1387,22 +1413,12 @@ function synchronizeAssignedCheckboxes() {
   document.querySelectorAll(".assignedSelections").forEach(area => area.replaceChildren());
 
   for (const spell of spells) {
-    // Each enabled spell has its own blade matchup state.
-    const cards = [...spell.bladeZone.querySelectorAll(".assignedBlade")];
+    // Each enabled spell has its own blade and pierce matchup state.
+    const cards = [...spell.bladeZone.querySelectorAll(".assignedBlade"), ...spell.pierceZone.querySelectorAll(".assignedPierce")];
     for (const card of cards) {
       const area = card.querySelector(".assignedSelections");
       enemies.forEach((enemy, index) => area.appendChild(makeAssignedCheckbox(
         card.dataset.id, spell, enemy, `E${index + 1}: ${enemy.name}`
-      )));
-    }
-  }
-  // Shared pierce belongs to the wizard even when Spell 1 is excluded.
-  for (const spell of wizardRepresentatives(spells)) {
-    const sharedWizard = { ...spell, id: spell.wizardId || spell.id };
-    for (const card of spell.element.querySelectorAll(".assignedPierce")) {
-      const area = card.querySelector(".assignedSelections");
-      enemies.forEach((enemy, index) => area.appendChild(makeAssignedCheckbox(
-        card.dataset.id, sharedWizard, enemy, `E${index + 1}: ${enemy.name}`
       )));
     }
   }
@@ -1474,23 +1490,10 @@ function renderAllMatchups(shouldOptimize) {
       for (const spell of spells) {
         const key = matchupKey(spell, enemy);
         const previous = savedMatchupSelections[key] || {};
-        // Spell 1 uses the wizard's shared pierce key as well as its own modifiers.
-        const modifiers = [...(spell.spellIndex === 0 ? spell.pierceModifiers : []), ...spell.blades, ...enemy.traps];
+        const modifiers = [...spell.pierceModifiers, ...spell.blades, ...enemy.traps];
         savedMatchupSelections[key] = Object.fromEntries(modifiers.map(item => [
           item.id, previous[item.id] === "locked" ? "locked" : selected.get(spell.id).has(item.id)
         ]));
-      }
-      // When Spell 1 is excluded, save shared pierce separately without
-      // overwriting the excluded spell's retained blade and trap states.
-      for (const spell of wizardRepresentatives(spells)) {
-        if (spell.spellIndex === 0) continue;
-        const key = sharedPierceKey(spell, enemy);
-        const state = savedMatchupSelections[key] ||= {};
-        for (const mod of spell.pierceModifiers) {
-          if (state[mod.id] !== "locked") {
-            state[mod.id] = selected.get(spell.wizardId || spell.id).has(mod.id);
-          }
-        }
       }
     }
   }
@@ -1578,30 +1581,20 @@ function chooseMinimumModifiers(wizard, enemy, previous = {}) {
 
 
 // Priority spells share a full-health group; unreserved spells pool only in team mode.
-// Pierce belongs to the wizard and affects all of that wizard's enabled spells.
+// Base pierce belongs to the wizard; assigned pierce belongs to each spell.
 // Stop each group once it reaches the enemy's health. Team mode rotates
 // through wizards, one modifier per pass, retaining each wizard's card order.
 function chooseOrderedModifiers(spells, enemy, enemies = [enemy]) {
   const selected = new Map(spells.map(spell => [spell.id, new Set()]));
-  // The shared pierce key must exist even when the primary spell is excluded.
-  for (const spell of wizardRepresentatives(spells)) {
-    const id = spell.wizardId || spell.id;
-    if (!selected.has(id)) selected.set(id, new Set());
-  }
   const active = eligibleSpellsForEnemy(spells, enemy, enemies);
   const priority = active.filter(spell => isPrioritySpell(spell, enemy));
   const groups = priority.length ? [priority] : allWizardsMode ? [active] : active.map(spell => [spell]);
   const groupFor = new Map(groups.flatMap(group => group.map(spell => [spell.id, group])));
-  const pierceIds = spell => selected.get(spell.wizardId || spell.id);
-  const combinedIds = spell => new Set([
-    ...selected.get(spell.id),
-    ...spell.pierceModifiers.filter(mod => pierceIds(spell).has(mod.id)).map(mod => mod.id)
-  ]);
   const groupDamage = group => group.reduce((sum, spell) =>
-    sum + combinedDamageForMatchup(spell, enemy, combinedIds(spell)), 0);
+    sum + combinedDamageForMatchup(spell, enemy, selected.get(spell.id)), 0);
   const needs = spell => groupFor.has(spell.id) && groupDamage(groupFor.get(spell.id)) < enemy.health;
-  const available = (spell, mod, shared = false) =>
-    savedMatchupSelections[shared ? sharedPierceKey(spell, enemy) : matchupKey(spell, enemy)]?.[mod.id] !== "locked";
+  const available = (spell, mod) =>
+    savedMatchupSelections[matchupKey(spell, enemy)]?.[mod.id] !== "locked";
 
   if (allWizardsMode || priority.length > 1) {
     // Each pass takes at most one available modifier per wizard, in visual order.
@@ -1616,9 +1609,10 @@ function chooseOrderedModifiers(spells, enemy, enemies = [enemy]) {
     };
     const primaries = wizardRepresentatives(spells);
     const siblings = primary => spells.filter(spell => spell.wizardId === primary.wizardId);
-    roundRobin(primaries.map(primary => primary.pierceModifiers.map(mod => ({primary, mod}))), ({primary, mod}) => {
-      if (!siblings(primary).some(needs) || !available(primary, mod, true)) return false;
-      pierceIds(primary).add(mod.id);
+    roundRobin(primaries.map(primary => siblings(primary).flatMap(spell =>
+      spell.pierceModifiers.map(mod => ({spell, mod})))), ({spell, mod}) => {
+      if (!needs(spell) || !available(spell, mod)) return false;
+      selected.get(spell.id).add(mod.id);
       return true;
     });
     roundRobin(primaries.map(primary => enemy.traps.flatMap(mod =>
@@ -1635,13 +1629,11 @@ function chooseOrderedModifiers(spells, enemy, enemies = [enemy]) {
     return selected;
   }
 
-  // Shared pierce: first wizard to last. Consider any group that benefits from it.
-  const primaries = wizardRepresentatives(spells);
-  for (const primary of primaries) {
-    const siblings = spells.filter(spell => spell.wizardId === primary.wizardId);
-    for (const mod of primary.pierceModifiers) {
-      if (!siblings.some(needs)) break;
-      if (available(primary, mod, true)) pierceIds(primary).add(mod.id);
+  // Each spell's pierce: first wizard to last, each dropbox left to right.
+  for (const spell of spells) {
+    for (const mod of spell.pierceModifiers) {
+      if (!needs(spell)) break;
+      if (available(spell, mod)) selected.get(spell.id).add(mod.id);
     }
   }
 
@@ -1959,6 +1951,7 @@ document.addEventListener("toggle", event => {
       [extra?.querySelector(".spellNameInput"),"spells","Additional spell name"],
       [extra?.querySelector(".extraSpellInclude"),"spells","Include spell"],
       [extra?.querySelector(".extraSpellBladeZone"),"blades","Separate spell blades"],
+      [extra?.querySelector(".pierceDropZone"),"resist","Separate spell pierce"],
       [enemy?.querySelector(".priorityBlock"),"priority","Spell priority"],
       [field(wizard,".spellDamageInput"),"base","Spell damage"],
       [field(wizard,".pipAmountInput"),"base","X-pips"],

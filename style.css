@@ -607,5 +607,5 @@ body.calculatorHelpOpen { overflow:hidden; }
 /* Separate priority calculations from ordinary matchups. */
 .priorityResultsDivider { grid-column: 1 / -1; width: 100%; box-sizing: border-box; border: 0; border-top: 2px solid #9b7ca5; margin: 8px 0; }
 
-/* Hide the shared assigned-pierce panel when Spell 1 is collapsed; keep its data active. */
+/* Hide Spell 1’s assigned modifiers when it is collapsed. */
 .primarySpellCollapsed > .wizardBody > .wizardModifierLayout { display: none !important; }
