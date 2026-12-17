@@ -6,7 +6,7 @@
   <title>Wizard101 Calculator</title>
   <link rel="stylesheet" href="style.css">
   <script src="script.js?v=3" defer></script>
-  <script src="room-sync.js?v=3" defer></script>
+  <script src="room-sync.js?v=5" defer></script>
 </head>
 <body>
   <header>
@@ -20,13 +20,13 @@
       </div>
       <div id="roomLobby" class="roomControls">
         <label class="roomNameLabel">Display name <input id="roomName" type="text" maxlength="40" placeholder="Your name" autocomplete="nickname"></label>
+        <label class="roomNameLabel">Room name <input type="text" id="joinCode" placeholder="At least 12 characters" minlength="12" autocomplete="off" spellcheck="false"></label>
         <button type="button" id="createRoom">Create Room</button>
-        <input type="text" id="joinCode" aria-label="Room invite code" placeholder="Paste invite code" autocomplete="off" spellcheck="false">
         <button type="button" id="joinRoom">Join Room</button>
       </div>
       <div id="roomActive" class="roomControls" hidden>
-        <input type="text" id="activeCode" aria-label="Your room invite code" readonly>
-        <button type="button" id="copyRoom">Copy Invite</button>
+        <input type="text" id="activeCode" aria-label="Your room name" readonly>
+        <button type="button" id="copyRoom">Copy Room Name</button>
         <span id="roomPlayers" aria-live="polite"></span>
         <button type="button" id="saveRoomSolo">Save Room to Solo</button>
         <button type="button" id="retryRoomSync">Retry Sync</button>

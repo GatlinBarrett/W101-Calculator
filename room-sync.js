@@ -98,6 +98,20 @@
   function canonical(tree) { return encode(decode(tree)); }
   const same = (a,b) => diff(a,b).length === 0;
   const randomCode = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b=>b.toString(16).padStart(2,"0")).join("");
+  // A private room name maps deterministically to the existing 32-hex room
+  // key format, so existing security rules and randomly generated invites work.
+  function validateRoomName(value) {
+    const name = value.trim();
+    const length = [...name].length;
+    if (length < 12 || length > 128) throw Error("Room name must be 12–128 characters.");
+    return name;
+  }
+  async function roomKey(name) {
+    name = validateRoomName(name);
+    if (/^[a-f0-9]{32}$/i.test(name)) return name.toLowerCase(); // legacy invites
+    const digest = await crypto.subtle.digest("SHA-256",new TextEncoder().encode("w101-room-name-v1:"+name));
+    return Array.from(new Uint8Array(digest).slice(0,16),b=>b.toString(16).padStart(2,"0")).join("");
+  }
   function remember(key,value) { try { localStorage.setItem(key,value); } catch {} }
   function recall(key) { try { return localStorage.getItem(key) || ""; } catch { return ""; } }
 
@@ -128,7 +142,16 @@
   function sharedEncode(data) { return encode(withoutLocalLayout(data)); }
   function sharedTree(tree) { return sharedEncode(decode(tree)); }
   function readLayout(code) {
-    try { return JSON.parse(recall(LAYOUT_PREFIX+code)) || {}; } catch { return {}; }
+    try {
+      const saved = JSON.parse(recall(LAYOUT_PREFIX+code));
+      // Empty arrays are valid saved preferences (all expanded), not a first visit.
+      return saved && Array.isArray(saved.wizards) && Array.isArray(saved.enemies) ? saved : null;
+    } catch { return null; }
+  }
+  function defaultRoomLayout(data) {
+    return Object.fromEntries(["wizards","enemies"].map(key=>[
+      key, (data[key] || []).map(record=>record.id)
+    ]));
   }
   function rememberLayout(s, layout) {
     if (JSON.stringify(s.layout) === JSON.stringify(layout)) return;
@@ -136,7 +159,13 @@
     remember(LAYOUT_PREFIX+s.code, JSON.stringify(layout));
   }
 
-  let sdkPromise, db, auth, f, session = null, busy = false;
+  let sdkPromise, db, auth, f, session = null, busy = false, pageSuspended = false;
+  function disconnectDatabase() {
+    if (db && f) f.goOffline(db);
+  }
+  function reconnectDatabase() {
+    if (db && f && !pageSuspended) f.goOnline(db);
+  }
   function message(text="") { $("roomMessage").textContent = text; }
   function showStatus() {
     const status = $("roomStatus");
@@ -149,6 +178,8 @@
     $("roomActive").hidden = !session;
     $("createRoom").disabled = busy;
     $("joinRoom").disabled = busy;
+    $("joinCode").disabled = busy;
+    $("roomName").disabled = busy;
     $("leaveRoom").disabled = busy;
     document.querySelectorAll(".calculatorContainer > .section:not(.multiplayerPanel)").forEach(section=>{section.inert=busy;});
     $("saveRoomSolo").disabled = busy;
@@ -164,16 +195,19 @@
       auth = authMod.getAuth(app);
       db = dbMod.getDatabase(app);
       f = {...authMod,...dbMod};
+      disconnectDatabase();
       await auth.authStateReady();
       if (!auth.currentUser) await authMod.signInAnonymously(auth);
     })().catch(error=>{ sdkPromise=null; throw error; });
     await sdkPromise;
     if (!auth.currentUser) await f.signInAnonymously(auth);
+    if (pageSuspended) throw Error("Connection interrupted. Please try again.");
+    reconnectDatabase();
     return auth.currentUser.uid;
   }
   function explain(error) {
     const code = String(error?.code || "").toLowerCase();
-    if (code.includes("permission") || code.includes("denied")) return "Access denied. Check the room invite code and publish the supplied Realtime Database rules.";
+    if (code.includes("permission") || code.includes("denied")) return "Access denied. Check the room name and your Realtime Database rules.";
     if (code.includes("operation-not-allowed")) return "Enable Anonymous sign-in in Firebase Authentication.";
     if (code.includes("unauthorized-domain")) return "Add your GitHub Pages hostname to Firebase Authentication’s authorized domains.";
     return error?.message || "Could not connect. Check your internet connection and Firebase setup.";
@@ -184,10 +218,12 @@
   }
   async function enter(create) {
     if (busy || session) return;
-    const code = create ? randomCode() : $("joinCode").value.trim().toLowerCase();
-    if (!/^[a-f0-9]{32}$/.test(code)) { message("Enter the full 32-character invite code."); return; }
+    let invite;
+    try { invite = validateRoomName($("joinCode").value); }
+    catch(error) { message(error.message); return; }
     busy = true; message(); showStatus();
     try {
+      const code = await roomKey(invite);
       const uid = await connectSDK(), name = currentName();
       const root = f.ref(db,"rooms/"+code);
       const stateRef = f.child(root,"state");
@@ -197,10 +233,18 @@
         const localData = collectCalculatorData();
         layout = captureLayout(localData);
         const data = sharedEncode(localData);
-        await f.set(root,{owner:uid,members:{[uid]:true},state:{rev:0,data}});
+        // Existing rules allow creation only if the destination is empty.
+        // This prevents accidental overwriting, including concurrent creates.
+        try { await f.set(root,{owner:uid,members:{[uid]:true},state:{rev:0,data}}); }
+        catch(error) {
+          if (/permission|denied/i.test(String(error?.code)+" "+String(error?.message))) {
+            throw Error("Could not create this room. The name may already be taken. Choose another name or join the existing room if it is yours.");
+          }
+          throw error;
+        }
         snapshot = {rev:0,data};
       } else {
-        // The high-entropy invite is a bearer capability. A holder may add only
+        // The private room name is a bearer capability. A holder may add only
         // their own authenticated UID to the room; they cannot list other rooms.
         await f.set(f.child(root,"members/"+uid),true);
         snapshot = (await f.get(stateRef)).val();
@@ -208,21 +252,24 @@
       }
       const data = decode(snapshot.data);
       if (!Array.isArray(data.wizards)) throw Error("Room data is invalid.");
-      const s = {code,uid,name,root,stateRef,remote:{rev:snapshot.rev,data:sharedTree(snapshot.data)},
+      // First-time joiners collapse all wizard/enemy cards. Returning players
+      // keep their own saved layout; room creators keep their solo layout.
+      layout ??= defaultRoomLayout(data);
+      const s = {code,invite,uid,name,root,stateRef,remote:{rev:snapshot.rev,data:sharedTree(snapshot.data)},
         layout,
         view:null,pending:[],flight:null,connected:false,failed:false,unsubs:[],timer:null,renderTimer:null,presence:null};
       session = s;
       applyCalculatorData(withLocalLayout(data,s.layout));
       s.view = sharedEncode(collectCalculatorData());
       remember(LAYOUT_PREFIX+code,JSON.stringify(s.layout));
-      $("activeCode").value = code;
-      $("joinCode").value = code;
-      remember(LAST_ROOM,code);
+      $("activeCode").value = invite;
+      $("joinCode").value = invite;
+      remember(LAST_ROOM,invite);
       subscribe(s);
     } catch (error) {
       if (session) { stopSession(session); session=null; applyCalculatorData(readSavedData()); }
       message(explain(error));
-    } finally { busy=false; showStatus(); }
+    } finally { if (!session) disconnectDatabase(); busy=false; showStatus(); }
   }
   function acceptRemote(s, value) {
     if (session !== s || !value?.data || !Number.isInteger(value.rev)) return;
@@ -239,12 +286,12 @@
     const presence = f.child(s.root,"presence/"+s.uid+"/"+randomCode());
     s.presence = presence;
     s.unsubs.push(f.onValue(f.ref(db,".info/connected"), snap=>{
-      if (session !== s) return;
+      if (session !== s || pageSuspended) return;
       s.connected = snap.val()===true;
       showStatus();
       if (s.connected) {
         f.onDisconnect(presence).remove().then(()=>{
-          if (session===s && s.connected) return f.set(presence,s.name);
+          if (session===s && s.connected && !pageSuspended) return f.set(presence,s.name);
         }).catch(e=>{if(session===s) message(explain(e));});
         s.failed=false; flush(s);
       }
@@ -334,10 +381,13 @@
   function stopSession(s) {
     clearTimeout(s.timer); clearTimeout(s.renderTimer);
     for(const unsub of s.unsubs) unsub();
-    if(s.presence) {
-      // Retain the disconnect cleanup until the explicit removal succeeds.
-      f.remove(s.presence).then(()=>f.onDisconnect(s.presence).cancel()).catch(()=>{});
+    if(s.presence && s.connected) {
+      // Start removing our presence while still online. Keep the server-side
+      // onDisconnect cleanup armed in case the explicit write never arrives.
+      f.remove(s.presence).catch(()=>{});
     }
+    s.connected=false;
+    disconnectDatabase();
   }
   function leave() {
     const s=session;
@@ -357,8 +407,8 @@
   }
   async function copyInvite() {
     if(!session) return;
-    try { await navigator.clipboard.writeText(session.code); message("Invite code copied. Send it only to people you trust."); }
-    catch { $("activeCode").focus(); $("activeCode").select(); message("Copy the selected invite code manually."); }
+    try { await navigator.clipboard.writeText(session.invite); message("Room name copied. Send it only to people you trust."); }
+    catch { $("activeCode").focus(); $("activeCode").select(); message("Copy the selected room name manually."); }
   }
   window.calculatorMultiplayer={save,inRoom:()=>!!session};
   window.addEventListener("DOMContentLoaded",()=>{
@@ -371,11 +421,24 @@
     $("leaveRoom").addEventListener("click",leave);
     $("saveRoomSolo").addEventListener("click",saveToSolo);
     $("retryRoomSync").addEventListener("click",()=>{if(session){session.failed=false;showStatus();flush(session);}});
+    // pagehide runs after any beforeunload confirmation. Do not disconnect
+    // just because the person switches tabs. If the page is restored from
+    // the back-forward cache, resume the same room.
+    window.addEventListener("pagehide",()=>{
+      pageSuspended = true;
+      if(session) session.connected=false;
+      disconnectDatabase();
+    });
+    window.addEventListener("pageshow",()=>{
+      pageSuspended = false;
+      if(session || busy) reconnectDatabase();
+      showStatus();
+    });
     window.addEventListener("beforeunload",event=>{
       if(session && (session.pending.length || session.flight)){event.preventDefault();event.returnValue="";}
     });
     showStatus();
   });
   // Pure helpers for local regression tests, not exposed to the webpage.
-  if (typeof module !== "undefined" && module.exports) module.exports={encode,decode,diff,applyOps,canonical,sharedEncode,sharedTree,captureLayout,withLocalLayout};
+  if (typeof module !== "undefined" && module.exports) module.exports={encode,decode,diff,applyOps,canonical,sharedEncode,sharedTree,captureLayout,withLocalLayout,defaultRoomLayout,readLayout,validateRoomName,roomKey};
 })();

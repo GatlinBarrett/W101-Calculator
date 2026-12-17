@@ -21,14 +21,21 @@ WIZARD101 CALCULATOR — MULTIPLAYER SETUP
    the same localStorage key as before. Make a backup of your solo data before
    the upgrade if it is important to you.
 
-5. Type a display name, click Create Room and copy the invite code to your
-   friend. A newly created room starts as a copy of your current calculator.
-   They type their own display name, paste the code and click Join Room.
-   The room saves online; you can rejoin using the same code. Copy Invite
-   copies a randomly generated 32-character code, not a public room listing.
-   Anyone with the code can join, so share it privately. There is no kicking
-   or invite revocation in this version; create a new room if you need to
-   change access. Display names are not verified identities.
+5. Type a display name and a private room name (12–128 characters),
+   then click Create Room. A newly created room starts as a copy of your
+   current calculator. Send your room name privately to your friend, who
+   can enter the same name and click Join Room. Names are case-sensitive,
+   with leading and trailing whitespace ignored. Old 32-character hex invites
+   still work. A duplicate name cannot overwrite an existing room.
+   The room stays saved online after everyone leaves. Room names are keys,
+   not passwords backed by a separate access control system: anyone who
+   guesses or knows the name can join. Use a long, unpredictable name.
+   There is no invite revocation in this version; create a new room if you
+   need to change access. Display names are not verified identities.
+   Once you leave, your Realtime Database connection goes offline. Closing
+   the page also attempts to disconnect; if the page is killed before the
+   event runs, Firebase cleans up the lost connection by timeout.
+   Solo mode does not maintain a Realtime Database connection.
 
 6. Test with two separate browsers/devices (or an ordinary and private window):
    - Edit a wizard's name/damage in one and an enemy's health in the other.
@@ -54,6 +61,6 @@ still needs to be performed after publishing rules.
 Wizard and enemy minimize states are local preferences, saved per room in
 this browser. They do not sync to other players; all calculation fields and
 spell Include checkboxes continue to sync. Existing rooms ignore old shared
-collapse flags. New participants see expanded cards unless they have local
-preferences. Refresh all players to the new version. No new database rules
+collapse flags. First-time participants see all wizard and enemy cards minimized. Returning
+participants retain their local preferences, and creators retain their solo layout. Refresh all players to the new version. No new database rules
 are required if the persistent multiplayer version is already installed.
